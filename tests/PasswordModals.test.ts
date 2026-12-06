@@ -177,6 +177,37 @@ describe.each(['whole-note', 'inline'] as const)('%s password dialog', kind => {
 		expect(ui.closed).toBe(1);
 	});
 
+	it.each([
+		['the Encrypt button', () => confirm()],
+		['Enter in the hint field', () => input('Optional password hint').enter()],
+	])('refuses an empty password when encrypting via %s', (_via, submit) => {
+		const dialog = modal(true, false); dialog.open();
+		submit();
+		expect(dialog.resultConfirmed).toBe(false);
+		expect(ui.closed).toBe(0);
+		expect(row('Password').description).toBe('A password is required');
+
+		input('Password').change('secret');
+		submit();
+		expect(row('Password').description).toBe('');
+		expect(dialog.resultConfirmed).toBe(true);
+		expect(ui.closed).toBe(1);
+	});
+
+	it('refuses an empty password even when the confirmation matches', () => {
+		const dialog = modal(); dialog.open();
+		confirm();
+		expect(dialog.resultConfirmed).toBe(false);
+		expect(row('Password').description).toBe('A password is required');
+	});
+
+	it('still submits an empty password when decrypting', () => {
+		const dialog = modal(false, false); dialog.open();
+		confirm();
+		expect(dialog.resultConfirmed).toBe(true);
+		expect(ui.closed).toBe(1);
+	});
+
 	it('decrypts with Enter while confirmation and hint editing are hidden', () => {
 		const dialog = modal(false, false, '', 'existing 🔐 hint'); dialog.open();
 		expect(row('Confirm password').visible).toBe(false);

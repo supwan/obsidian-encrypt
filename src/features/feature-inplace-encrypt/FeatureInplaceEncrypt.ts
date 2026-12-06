@@ -682,6 +682,11 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 			new Notice(hintError);
 			return false;
 		}
+		if (password.length === 0) {
+			// Reached when saving edits to a block an earlier build encrypted without a password.
+			new Notice('A password is required. Decrypt this block in place, then encrypt the text again with a password.');
+			return false;
+		}
 		//encrypt
 		const crypto = CryptoHelperFactory.BuildDefault();
 		const encodedText = this.encodeEncryption(

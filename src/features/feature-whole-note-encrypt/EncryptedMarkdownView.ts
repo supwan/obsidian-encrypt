@@ -135,6 +135,26 @@ export class EncryptedMarkdownView extends MarkdownView {
 
 			if (passwordAndHint == null) return;
 			if (!isCurrentRequest()) return;
+
+			// Earlier builds could encrypt a note with an empty password. Require a
+			// real one before the note can be edited, and re-encrypt with it below.
+			let replacementPassword: PasswordAndHint | null = null;
+			if (passwordAndHint.password.length === 0) {
+				replacementPassword = await new PluginPasswordModal(
+					this.app,
+					`Set a password for "${file.basename}"`,
+					true,
+					true,
+					{ password: '', hint: encryptedData.hint },
+					'This note was encrypted without a password. Choose a password to open it; the note is re-encrypted with it immediately.'
+				).open2Async();
+				if (!isCurrentRequest()) return;
+				if (replacementPassword == null) {
+					this.leaf.detach();
+					return;
+				}
+			}
+
 			this.encryptedData = encryptedData;
 			this.passwordAndHint = passwordAndHint;
 			SessionPasswordService.putByFile( passwordAndHint, file );
@@ -149,6 +169,18 @@ export class EncryptedMarkdownView extends MarkdownView {
 				if (isCurrentRequest()) {
 					this.isLoadingFileInProgress = false;
 					this.isSavingEnabled = true; // allow saving after the file is loaded with a password
+				}
+			}
+
+			if (replacementPassword != null && isCurrentRequest()) {
+				try {
+					this.saveInProgress = this.encryptAndSave(undefined, replacementPassword);
+					await this.saveInProgress;
+					new Notice('Password set');
+				} catch (error) {
+					console.error('Failed to re-encrypt a note that had no password', error);
+					// Saving stays blocked by the empty password until Change password succeeds.
+					new Notice('The password wasn\'t set. Change the password before editing this note.', 10000);
 				}
 			}
 

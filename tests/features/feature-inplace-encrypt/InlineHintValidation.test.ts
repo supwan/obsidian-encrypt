@@ -11,6 +11,23 @@ import { FeatureInplaceTextAnalysis } from '../../../src/features/feature-inplac
 import { CryptoHelperFactory } from '../../../src/services/CryptoHelperFactory.ts';
 import { SessionPasswordService } from '../../../src/services/SessionPasswordService.ts';
 
+// Builds a v3 inline payload under an empty password, as earlier builds could.
+async function encryptWithEmptyPassword(text: string): Promise<string> {
+	const salt = crypto.getRandomValues(new Uint8Array(16));
+	const iv = crypto.getRandomValues(new Uint8Array(12));
+	const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+	const header = {
+		version: '3.0',
+		kdf: { name: 'PBKDF2', hash: 'SHA-512', iterations: 220000, salt: b64(salt) },
+		cipher: { name: 'AES-GCM', keyLength: 256, iv: b64(iv), tagLength: 128 },
+	};
+	const material = await crypto.subtle.importKey('raw', new Uint8Array(0), 'PBKDF2', false, ['deriveKey']);
+	const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-512', salt, iterations: 220000 }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+	const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128, additionalData: new TextEncoder().encode(JSON.stringify(header)) }, key, new TextEncoder().encode(text)));
+	return b64(Uint8Array.from([1, 3, 91, 96, ...salt, ...iv, ...ciphertext]));
+}
+
+
 type Row = {
 	name: string;
 	description: string;
@@ -227,6 +244,30 @@ describe('inline password hint validation', () => {
 
 		expect(replaceSelection).not.toHaveBeenCalled();
 		expect(Notice).toHaveBeenCalledWith(expect.stringContaining('cannot contain 💡 or 🔐'));
+	});
+
+	it('refuses to encrypt a selection with an empty password', async () => {
+		const encrypt = vi.spyOn(crypto.subtle, 'encrypt');
+		expect(await actions.encryptSelection(editor, { text: 'secret', hint: '' }, '', start, end, true)).toBe(false);
+
+		expect(encrypt).not.toHaveBeenCalled();
+		expect(replaceSelection).not.toHaveBeenCalled();
+		expect(Notice).toHaveBeenCalledWith(expect.stringContaining('A password is required'));
+	});
+
+	it('does not re-save edits to a block that was encrypted with an empty password', async () => {
+		let dialog: DecryptModal | undefined;
+		vi.spyOn(DecryptModal.prototype, 'open').mockImplementation(function (this: DecryptModal) { dialog = this; });
+		const ciphertext = await encryptWithEmptyPassword('secret');
+		const parsed = new FeatureInplaceTextAnalysis(`🔐γ ${ciphertext} 🔐`).decryptable!;
+		expect(await actions.decryptSelection(editor, parsed, '', start, end)).toBe(true);
+		expect(dialog!.text).toBe('secret');
+		dialog!.save = true;
+		dialog!.text = 'edited secret';
+		await dialog!.onClose();
+
+		expect(replaceSelection).not.toHaveBeenCalled();
+		expect(Notice).toHaveBeenCalledWith(expect.stringContaining('Decrypt this block in place'));
 	});
 
 	it('can re-save existing inline text without a hint', async () => {

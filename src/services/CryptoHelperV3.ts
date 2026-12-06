@@ -11,6 +11,7 @@ export interface CryptoEnvelopeV3 {
 }
 
 export const V3_DEFAULT_ITERATIONS = 220000;
+export const EMPTY_PASSWORD_ERROR = 'A password is required to encrypt';
 // Reader bounds are format policy, independent of future writer defaults.
 export const V3_MIN_ITERATIONS = 220000;
 export const V3_MAX_ITERATIONS = 2000000;
@@ -110,6 +111,8 @@ async function deriveKey(password: string, envelope: CryptoEnvelopeV3): Promise<
 
 export class CryptoHelperV3 implements ICryptoHelper {
 	public async encryptEnvelope(text: string, password: string): Promise<CryptoEnvelopeV3> {
+		// Never write ciphertext that anyone can open without a password.
+		if (password.length === 0) throw new Error(EMPTY_PASSWORD_ERROR);
 		const metadata = header(V3_DEFAULT_ITERATIONS, crypto.getRandomValues(new Uint8Array(16)), crypto.getRandomValues(new Uint8Array(12)));
 		const envelope = { ...metadata, encodedData: '' };
 		const key = await deriveKey(password, envelope);

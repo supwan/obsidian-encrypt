@@ -18,6 +18,7 @@ export class PasswordForm {
 	private password: string;
 	private confirmation = '';
 	private hint: string;
+	private passwordSetting: Setting;
 	private confirmationSetting: Setting;
 	private hintSetting: Setting;
 
@@ -26,7 +27,7 @@ export class PasswordForm {
 		this.hint = options.initialValue.hint;
 		const focusConfirmation = options.focus === 'confirmation' && options.confirmPassword;
 
-		UiHelper.buildPasswordSetting({
+		this.passwordSetting = UiHelper.buildPasswordSetting({
 			container: options.container,
 			name: 'Password',
 			placeholder: options.isEncrypting || !this.hint ? '' : `Hint: ${this.hint}`,
@@ -113,10 +114,15 @@ export class PasswordForm {
 
 	private validate(): boolean {
 		this.options.onChange();
+		this.passwordSetting.setDesc('');
 		this.confirmationSetting.setDesc('');
 		const hintError = this.hintError();
 		this.hintSetting.setDesc(hintError ?? '');
 		if (hintError) return false;
+		if (this.options.isEncrypting && this.password.length === 0) {
+			this.passwordSetting.setDesc('A password is required');
+			return false;
+		}
 		if (this.options.confirmPassword && this.password !== this.confirmation) {
 			this.confirmationSetting.setDesc("Passwords don't match");
 			return false;

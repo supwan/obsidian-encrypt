@@ -21,7 +21,7 @@ New content uses **encryption format v3**, introduced in Meld Encrypt 3.0.0. Enc
 | Salt | **16 random bytes**, generated for each encryption |
 | Initialization vector (IV) | **12 random bytes**, generated for each encryption |
 
-PBKDF2 derives the encryption key from your password and the salt. Its repeated computation adds work to each password guess; it does not make a weak password unguessable. Fresh salts and IVs mean encrypting the same text with the same password produces different encrypted output.
+PBKDF2 derives the encryption key from your password and the salt. Its repeated computation adds work to each password guess; it does not make a weak password unguessable. A password is required: the plugin refuses to encrypt with an empty one. If you open a whole note that an earlier version encrypted with an empty password, you must choose a password before it opens, and the note is re-encrypted with it. Edits to such an inline block can't be saved; decrypt it in place and encrypt the text again with a password. Fresh salts and IVs mean encrypting the same text with the same password produces different encrypted output.
 
 AES-GCM authenticates the encrypted text. In v3, it also authenticates the format version and key-derivation/encryption parameters. Incorrect passwords or changes to this authenticated data cause decryption to fail. Password hints and inline marker visibility are public and are **not authenticated**.
 
