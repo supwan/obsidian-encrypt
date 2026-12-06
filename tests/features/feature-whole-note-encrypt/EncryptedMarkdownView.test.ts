@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MarkdownView, resolveSubpath } from 'obsidian';
+import { MarkdownView, Notice, resolveSubpath } from 'obsidian';
 import { FileData, FileDataHelper, JsonFileEncoding } from '../../../src/services/FileDataHelper.ts';
 import { SessionPasswordService } from '../../../src/services/SessionPasswordService.ts';
 import PluginPasswordModal from '../../../src/PluginPasswordModal.ts';
@@ -473,5 +473,69 @@ describe('navigation while unlocking', () => {
 		failRead(new Error('read failed'));
 		await expect(loading).rejects.toThrow('read failed');
 		expect(navigate).not.toHaveBeenCalled();
+	});
+});
+
+describe('notes encrypted with an empty password', () => {
+	afterEach(() => vi.restoreAllMocks());
+
+	// Builds a v3 whole-note file under an empty password, as earlier builds could.
+	async function emptyPasswordNote(text: string): Promise<string> {
+		const salt = crypto.getRandomValues(new Uint8Array(16));
+		const iv = crypto.getRandomValues(new Uint8Array(12));
+		const b64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
+		const header = {
+			version: '3.0',
+			kdf: { name: 'PBKDF2', hash: 'SHA-512', iterations: 220000, salt: b64(salt) },
+			cipher: { name: 'AES-GCM', keyLength: 256, iv: b64(iv), tagLength: 128 },
+		};
+		const material = await crypto.subtle.importKey('raw', new Uint8Array(0), 'PBKDF2', false, ['deriveKey']);
+		const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-512', salt, iterations: 220000 }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+		const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128, additionalData: new TextEncoder().encode(JSON.stringify(header)) }, key, new TextEncoder().encode(text)));
+		return JSON.stringify({ ...header, hint: 'old hint', encodedData: b64(ciphertext) });
+	}
+
+	async function open(setPassword: { password: string; hint: string } | null) {
+		const contents = await emptyPasswordNote('unprotected text');
+		const app = { workspace: { layoutReady: true }, vault: { read: async () => contents } };
+		const view = new EncryptedMarkdownView({ app, detach: vi.fn() } as any);
+		vi.spyOn(SessionPasswordService, 'getByFile').mockResolvedValue({ password: '', hint: '' });
+		vi.spyOn(SessionPasswordService, 'putByFile').mockImplementation(() => {});
+		const prompts: { title: string; isEncrypting: boolean }[] = [];
+		const answers = [{ password: '', hint: 'old hint' }, setPassword];
+		vi.spyOn(PluginPasswordModal.prototype, 'open2Async').mockImplementation(async function (this: any) {
+			prompts.push({ title: this.title, isEncrypting: this.isEncrypting });
+			return answers.shift() ?? null;
+		});
+		vi.mocked(Notice).mockClear();
+		await view.onLoadFile({ path: 'open.mdenc', basename: 'open', extension: 'mdenc' } as any);
+		return { view, prompts };
+	}
+
+	it('requires a new password on open and re-encrypts the note with it', async () => {
+		const { view, prompts } = await open({ password: 'new-pw', hint: 'new hint' });
+
+		expect(prompts).toEqual([
+			{ title: 'Decrypt "open"', isEncrypting: false },
+			{ title: 'Set a password for "open"', isEncrypting: true },
+		]);
+		const saved = JsonFileEncoding.decode((view as any).savedData);
+		expect(saved.hint).toBe('new hint');
+		expect(await FileDataHelper.decrypt(saved, 'new-pw')).toBe('unprotected text');
+		expect(await FileDataHelper.decrypt(saved, '')).toBeNull();
+		expect(view.passwordAndHint).toEqual({ password: 'new-pw', hint: 'new hint' });
+		expect(view.getViewData()).toBe('unprotected text');
+		expect(view.isSavingEnabled).toBe(true);
+		expect(Notice).toHaveBeenCalledWith('Password set');
+	});
+
+	it('closes the note without writing when setting a password is cancelled', async () => {
+		const { view } = await open(null);
+
+		expect((view as any).savedData).toBeUndefined();
+		expect(view.leaf.detach).toHaveBeenCalled();
+		expect(view.isSavingEnabled).toBe(false);
+		expect(view.passwordAndHint).toBeNull();
+		expect(Notice).not.toHaveBeenCalledWith('Password set');
 	});
 });

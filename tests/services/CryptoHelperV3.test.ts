@@ -9,7 +9,7 @@ const helper = new CryptoHelperV3();
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 // Independent Web Crypto writer: no production envelope/inline codec or crypto helper.
-async function fixture(text: string, iterations = 220000) {
+async function fixture(text: string, iterations = 220000, fixturePassword = password) {
 	const salt = Uint8Array.from({ length: 16 }, (_, i) => i);
 	const iv = Uint8Array.from({ length: 12 }, (_, i) => i + 20);
 	const metadata = {
@@ -17,7 +17,7 @@ async function fixture(text: string, iterations = 220000) {
 		kdf: { name: 'PBKDF2' as const, hash: 'SHA-512' as const, iterations, salt: base64(salt) },
 		cipher: { name: 'AES-GCM' as const, keyLength: 256 as const, iv: base64(iv), tagLength: 128 as const },
 	};
-	const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+	const material = await crypto.subtle.importKey('raw', new TextEncoder().encode(fixturePassword), 'PBKDF2', false, ['deriveKey']);
 	const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-512', salt, iterations }, material, { name: 'AES-GCM', length: 256 }, false, ['encrypt']);
 	const ciphertext = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, tagLength: 128, additionalData: new TextEncoder().encode(JSON.stringify(metadata)) }, key, new TextEncoder().encode(text)));
 	const prefix = Uint8Array.of(1, (iterations >>> 16) & 255, (iterations >>> 8) & 255, iterations & 255);
@@ -26,6 +26,21 @@ async function fixture(text: string, iterations = 220000) {
 		inline: base64(Uint8Array.from([...prefix, ...salt, ...iv, ...ciphertext])),
 	};
 }
+
+describe('empty passwords', () => {
+	it('refuses to encrypt with an empty password in every writer', async () => {
+		await expect(helper.encryptEnvelope('secret', '')).rejects.toThrow('A password is required to encrypt');
+		await expect(helper.encryptToBase64('secret', '')).rejects.toThrow('A password is required to encrypt');
+		await expect(FileDataHelper.encrypt('', 'hint', 'secret')).rejects.toThrow('A password is required to encrypt');
+	});
+
+	it('still decrypts content an earlier build encrypted with an empty password', async () => {
+		const { envelope, inline } = await fixture('empty-password note', 220000, '');
+		expect(await helper.decryptEnvelope(envelope, '')).toBe('empty-password note');
+		expect(await helper.decryptFromBase64(inline, '')).toBe('empty-password note');
+		expect(await helper.decryptEnvelope(envelope, 'anything else')).toBeNull();
+	});
+});
 
 describe('self-describing v3 encryption', () => {
 	it.each(['', 'Unicode 🔐 café\nsecond line'])('should read independent fixtures for %j', async text => {
