@@ -247,7 +247,7 @@ describe('inline password hint validation', () => {
 	});
 
 	it('refuses to encrypt a selection with an empty password', async () => {
-		const encrypt = vi.spyOn(CryptoHelperFactory.BuildDefault(), 'encryptToBase64');
+		const encrypt = vi.spyOn(crypto.subtle, 'encrypt');
 		expect(await actions.encryptSelection(editor, { text: 'secret', hint: '' }, '', start, end, true)).toBe(false);
 
 		expect(encrypt).not.toHaveBeenCalled();
