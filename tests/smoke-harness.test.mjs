@@ -10,9 +10,6 @@ import { runScenarios } from '../scripts/smoke/scenarios.mjs';
 import { runSmoke } from '../scripts/smoke.mjs';
 import { artifactPaths } from '../scripts/release-check.mjs';
 import { repositoryRoot } from '../scripts/recovery-builds.mjs';
-import { FileDataHelper, JsonFileEncoding } from '../src/services/FileDataHelper.ts';
-import { CryptoHelperFactory } from '../src/services/CryptoHelperFactory.ts';
-import { FeatureInplaceTextAnalysis } from '../src/features/feature-inplace-encrypt/featureInplaceTextAnalysis.ts';
 
 let root;
 beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'smoke-harness-')); });
@@ -27,7 +24,7 @@ function seedMetadataAndAssets() {
 	json(join(root, 'package-lock.json'), { version: metadata.version, packages: { '': { version: metadata.version } } });
 	json(join(root, 'versions.json'), { [metadata.version]: metadata.minAppVersion });
 	mkdirSync(join(root, 'tests/fixtures/smoke'), { recursive: true });
-	for (const name of ['expectations.json', 'legacy-whole.mdenc', 'legacy-inline.md']) writeFileSync(join(root, 'tests/fixtures/smoke', name), readFileSync(join(repositoryRoot, 'tests/fixtures/smoke', name)));
+	for (const name of ['expectations.json']) writeFileSync(join(root, 'tests/fixtures/smoke', name), readFileSync(join(repositoryRoot, 'tests/fixtures/smoke', name)));
 	mkdirSync(join(root, 'src'));
 	writeFileSync(join(root, 'src/styles.css'), '.smoke {}');
 	const paths = artifactPaths(root, metadata);
@@ -39,19 +36,9 @@ function seedMetadataAndAssets() {
 	return paths;
 }
 const gitState = (_command, args) => Buffer.from(args[0] === 'rev-parse' ? 'test-commit\n' : ' M test\n');
-const successfulChecks = () => Array.from({ length: 9 }, (_, index) => ({ name: `check ${index}`, status: 'passed' }));
+const successfulChecks = () => Array.from({ length: 7 }, (_, index) => ({ name: `check ${index}`, status: 'passed' }));
 
 describe('smoke fixtures and isolation', () => {
-	it('keeps legacy golden fixtures readable with the current readers', async () => {
-		const data = fixture();
-		const whole = JsonFileEncoding.decode(data.files['legacy-whole.mdenc']);
-		expect(whole.version).toBe('2.0');
-		expect(await FileDataHelper.decrypt(whole, data.expectations.legacyPassword)).toBe(data.expectations.legacyText);
-		const inline = new FeatureInplaceTextAnalysis(data.files['legacy-inline.md']).decryptable;
-		expect(inline.version).toBe(2);
-		expect(await CryptoHelperFactory.BuildFromDecryptableOrThrow(inline).decryptFromBase64(inline.base64CipherText, data.expectations.legacyPassword)).toBe(data.expectations.legacyText);
-	});
-
 	it('creates separate vaults and profiles under dist without touching the manual vault', () => {
 		const paths = seedMetadataAndAssets();
 		mkdirSync(join(root, 'tests/test-vault'), { recursive: true });
@@ -62,7 +49,7 @@ describe('smoke fixtures and isolation', () => {
 		expect(first.profile).not.toBe(second.profile);
 		expect(first.vault.startsWith(join(root, 'dist/smoke'))).toBe(true);
 		expect(readFileSync(join(root, 'tests/test-vault/keep.md'), 'utf8')).toBe('manual test notes');
-		expect(readFileSync(join(first.vault, 'legacy-whole.mdenc'), 'utf8')).toBe(fixture().files['legacy-whole.mdenc']);
+		expect(existsSync(join(first.vault, '.obsidian/plugins', metadata.name, 'main.js'))).toBe(true);
 		expect(JSON.parse(readFileSync(join(first.profile, 'obsidian.json'), 'utf8')).vaults['0123456789abcdef'].path).toBe(first.vault);
 	});
 

@@ -43,7 +43,7 @@ the encrypted block and its hint.
 2. Select the note with the encrypted text. 
 3. Place your cursor anywhere on the encrypted text.
    ![Example encrypted block in the editor](assets/enc_text.png)
-   The screenshot shows a legacy block; current blocks use a newer format with the same cursor-based workflow.
+   The screenshot shows an older marker style; current blocks start with `🔐γ` and use the same cursor-based workflow.
 4. Open the **Command palette** by clicking the **Open command palette** icon ![command_palette](assets/cmd_pal_ico.png).
 5. Type or scroll to **Decrypt**, then select it.
 6. Enter the correct password. 
@@ -57,7 +57,7 @@ the encrypted block and its hint.
 2. Select the note with the encrypted text. 
 3. Place your cursor anywhere on the encrypted text.
    ![Example encrypted block in the editor](assets/enc_text.png)
-   The screenshot shows a legacy block; current blocks use a newer format with the same cursor-based workflow.
+   The screenshot shows an older marker style; current blocks start with `🔐γ` and use the same cursor-based workflow.
 4. Click the **Decrypt at Cursor** ribbon button.
 5. Enter the correct password. 
    > Note: Your previously used password is filled in by default (you can change this in the plugin settings).
@@ -72,8 +72,7 @@ To edit and save encrypted text, switch to the editor and use the **Decrypt** co
 ## Saving Edited Text
 
 In the editor's decrypted-text dialog, **Save** re-encrypts your edits using the
-same password, hint, and reading-view marker visibility. Legacy inline blocks
-are upgraded to the current encryption format when saved this way.
+same password, hint, and reading-view marker visibility.
 **Decrypt in-place** replaces the block with plaintext in the note.
 
 In the password dialog, Enter moves through the password, confirmation, and

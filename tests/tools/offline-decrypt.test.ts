@@ -1,11 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-import { CryptoHelperFactory } from '../../src/services/CryptoHelperFactory.ts';
+import { CryptoHelperV3 } from '../../src/services/CryptoHelperV3.ts';
 import { FileDataHelper, JsonFileEncoding } from '../../src/services/FileDataHelper.ts';
-import { CryptoHelper2304 } from '../../src/services/CryptoHelper2304.ts';
-import { CryptoHelper } from '../../src/services/CryptoHelper.ts';
-import { CryptoHelperObsolete } from '../../src/services/CryptoHelperObsolete.ts';
 
 function offlineTool(): { decrypt(content: string, password: string): Promise<string | null> } {
 	const context = createContext({ window: {}, crypto, TextEncoder, TextDecoder, Uint8Array, atob, btoa, console: { info() {}, debug() {}, error() {} } });
@@ -17,7 +14,7 @@ describe('rebuilt offline decrypt tool', () => {
 	it('should decrypt v3 raw, marked inline and whole-note representations', async () => {
 		const tool = offlineTool();
 		const password = 'offline-password';
-		const raw = await CryptoHelperFactory.BuildDefault().encryptToBase64('🔐 offline secret', password);
+		const raw = await new CryptoHelperV3().encryptToBase64('🔐 offline secret', password);
 		const whole = JsonFileEncoding.encode(await FileDataHelper.encrypt(password, 'hint', '🔐 offline secret'));
 		for (const content of [raw, `%%🔐γ 💡hint💡${raw} 🔐%%`, `🔐γ ${raw} 🔐`, whole]) {
 			expect(await tool.decrypt(content, password)).toBe('🔐 offline secret');
@@ -35,20 +32,23 @@ describe('rebuilt offline decrypt tool', () => {
 		} finally { derive.mockRestore(); }
 	});
 
-	it.each([
-		['2.0', new CryptoHelper2304(16, 16, 210000), 'β'],
-		['1.0', new CryptoHelper(), 'α'],
-	] as const)('should retain released whole-note and inline %s decryption', async (version, helper, marker) => {
-		const tool = offlineTool();
-		const payload = await helper.encryptToBase64('legacy text', 'password');
-		expect(await tool.decrypt(JSON.stringify({ version, hint: '', encodedData: payload }), 'password')).toBe('legacy text');
-		expect(await tool.decrypt(`🔐${marker} ${payload} 🔐`, 'password')).toBe('legacy text');
-		expect(await tool.decrypt(payload, 'password')).toBe('legacy text');
-	});
+	// Released legacy ciphertexts; this fork intentionally cannot read them.
+	const legacyPassword = 'base64-compat-password';
+	const legacy = {
+		obsolete: '22XrA/Aoyrzv5IuUyNCRVd4WMHSX3R/Ngy3es2gD/CJyfwEW6fftOVNkxiaqRA==',
+		v1: '36kq1U99vPjB3jbpQFNSI7Sg7z+moH2KsmfFHgeWnUqiFEXh030Sfr/0xoiVFD9J6Q2hNZ7xyvCupFaghys=',
+		v2: 'dbjSBLAWuxximMmiYQCibpxcWnWlw+urBNXtiRLZAMUieih6iQMgg9dzBmq9C32sPYTJQrHG9AHj9NxW5MLmlsYAG8dxS6Ot3hXbFmjF',
+	};
 
-	it('should retain obsolete inline decryption', async () => {
-		const tool = offlineTool();
-		const payload = await new CryptoHelperObsolete().encryptToBase64('obsolete', 'password');
-		expect(await tool.decrypt(`🔐 ${payload} 🔐`, 'password')).toBe('obsolete');
+	it.each([
+		['whole-note 1.0', JSON.stringify({ version: '1.0', hint: '', encodedData: legacy.v1 })],
+		['whole-note 2.0', JSON.stringify({ version: '2.0', hint: '', encodedData: legacy.v2 })],
+		['inline obsolete', `🔐 ${legacy.obsolete} 🔐`],
+		['inline alpha', `🔐α ${legacy.v1} 🔐`],
+		['inline beta', `🔐β ${legacy.v2} 🔐`],
+		['raw v1', legacy.v1],
+		['raw v2', legacy.v2],
+	])('should not decrypt legacy %s content', async (_name, content) => {
+		expect(await offlineTool().decrypt(content, legacyPassword)).toBeNull();
 	});
 });

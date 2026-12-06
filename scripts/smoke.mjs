@@ -54,10 +54,10 @@ export async function runSmoke(options, { root = repositoryRoot, startPlatform =
 		report.runtime = launched.runtime;
 		signal?.throwIfAborted();
 		report.stage = 'scenarios';
-		log('[smoke] Running encryption, password, conversion, and legacy checks');
+		log('[smoke] Running encryption, password, and conversion checks');
 		const result = await session.evaluate(`(${runScenarios.toString()})(${JSON.stringify({ pluginId: metadata.name, version: metadata.version, expectedVault: launched.expectedVault, fixture: fixture.expectations, timeout: Math.min(options.timeout, 30000) })})`);
 		report.checks = result?.checks ?? [];
-		if (result?.status !== 'passed' || report.checks.length !== 9 || report.checks.some(check => check.status !== 'passed')) throw new Error(result?.error ?? 'Smoke scenarios did not all complete');
+		if (result?.status !== 'passed' || report.checks.length !== 7 || report.checks.some(check => check.status !== 'passed')) throw new Error(result?.error ?? 'Smoke scenarios did not all complete');
 		report.status = 'passed';
 	} catch (error) {
 		report.error = error.message;
@@ -96,7 +96,7 @@ const usage = `Usage:
   npm run smoke:desktop -- [--obsidian <executable>] [--timeout <seconds>]
 
 Optional desktop smoke test for editor, password-dialog, or save-flow changes.
-Requires a Linux desktop and Obsidian. Builds the current plugin, runs nine
+Requires a Linux desktop and Obsidian. Builds the current plugin, runs seven
 checks in a disposable vault, and cleans up its own profile and app process.
 Reports, tested assets, and logs remain under dist/smoke. Default timeout: 30s.
 tests/test-vault is reserved for manual testing and is never used here.

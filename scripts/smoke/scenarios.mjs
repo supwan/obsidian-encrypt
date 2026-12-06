@@ -218,34 +218,6 @@ export async function runScenarios({ pluginId, version, expectedVault, fixture, 
 			assert(before.startsWith('%%') === disk.startsWith('%%'), 'Inline save changed marker visibility');
 			assert(!disk.includes(fixture.inlineEditedText), 'Inline save exposed plaintext');
 		});
-		await step('legacy whole-note decryption and upgrade', async () => {
-			const file = app.vault.getAbstractFileByPath('legacy-whole.mdenc');
-			assert(file, 'Legacy whole-note fixture is missing');
-			const leaf = app.workspace.getLeaf(true);
-			const opening = leaf.openFile(file);
-			opening.catch(() => {});
-			await password(fixture.legacyPassword, false);
-			await opening;
-			assert(leaf.view.editor.getValue() === fixture.legacyText, 'Legacy whole-note plaintext differs');
-			leaf.view.editor.setValue(fixture.legacyEditedText);
-			await save(leaf.view);
-			assert(await diskFormat(file) === '3.0', 'Legacy whole-note save did not upgrade to v3');
-		});
-		await step('legacy inline decryption and upgrade', async () => {
-			const file = app.vault.getAbstractFileByPath('legacy-inline.md');
-			assert(file, 'Legacy inline fixture is missing');
-			const leaf = app.workspace.getLeaf(true);
-			await leaf.openFile(file);
-			selectAll(leaf.view);
-			command('in-place-decrypt');
-			await password(fixture.legacyPassword, false);
-			const textarea = await wait(() => doc().querySelector('.meld-encrypt-decrypt-modal textarea'), 'Legacy inline dialog did not open');
-			assert(textarea.value === fixture.legacyText, 'Legacy inline plaintext differs');
-			button('Save').click();
-			await wait(() => leaf.view.editor.getValue().includes('🔐γ'), 'Legacy inline save did not upgrade to v3');
-			await save(leaf.view);
-			assert((await app.vault.read(file)).includes('🔐γ'), 'Upgraded inline block was not saved');
-		});
 		return { status: 'passed', checks };
 	} catch (error) { return { status: 'failed', checks, error: error.message }; }
 }

@@ -4,19 +4,10 @@ import * as path from 'node:path';
 import * as os from 'node:os';
 import { execSync } from 'node:child_process';
 import { CryptoHelperV3 } from '../../src/services/CryptoHelperV3.ts';
-import { CryptoHelper2304 } from '../../src/services/CryptoHelper2304.ts';
-import { CryptoHelper } from '../../src/services/CryptoHelper.ts';
-import { CryptoHelperObsolete } from '../../src/services/CryptoHelperObsolete.ts';
 import { FileDataHelper, JsonFileEncoding } from '../../src/services/FileDataHelper.ts';
 import {
-	_PREFIX_B,
-	_PREFIX_B_VISIBLE,
-	_PREFIX_A,
-	_PREFIX_A_VISIBLE,
 	_PREFIX_C,
 	_PREFIX_C_VISIBLE,
-	_PREFIX_OBSOLETE,
-	_PREFIX_OBSOLETE_VISIBLE,
 	_SUFFIX_WITH_COMMENT,
 	_SUFFIX_NO_COMMENT,
 	_HINT,
@@ -34,11 +25,19 @@ afterEach(() => {
 	fs.rmSync(tmpDir, { recursive: true, force: true });
 });
 
-async function encryptInPlace(plaintext: string, password: string, version: number, withHint = false): Promise<string> {
-	const ch = version === 0 ? new CryptoHelperObsolete() : version === 1 ? new CryptoHelper() : version === 2 ? new CryptoHelper2304(16, 16, 210000) : new CryptoHelperV3();
-	const ciphertext = await ch.encryptToBase64(plaintext, password);
+// Released legacy ciphertexts of 'fixture café 🔐\nsecond line' under LEGACY_PASSWORD.
+// They must no longer be readable.
+const LEGACY_INLINE_BLOCKS = [
+	['obsolete', '%%🔐 22XrA/Aoyrzv5IuUyNCRVd4WMHSX3R/Ngy3es2gD/CJyfwEW6fftOVNkxiaqRA== 🔐%%'],
+	['alpha', '%%🔐α 36kq1U99vPjB3jbpQFNSI7Sg7z+moH2KsmfFHgeWnUqiFEXh030Sfr/0xoiVFD9J6Q2hNZ7xyvCupFaghys= 🔐%%'],
+	['beta', '%%🔐β dbjSBLAWuxximMmiYQCibpxcWnWlw+urBNXtiRLZAMUieih6iQMgg9dzBmq9C32sPYTJQrHG9AHj9NxW5MLmlsYAG8dxS6Ot3hXbFmjF 🔐%%'],
+] as const;
+const LEGACY_PASSWORD = 'base64-compat-password';
 
-	const prefix = version === 0 ? _PREFIX_OBSOLETE : version === 1 ? _PREFIX_A : version === 2 ? _PREFIX_B : _PREFIX_C;
+async function encryptInPlace(plaintext: string, password: string, withHint = false): Promise<string> {
+	const ciphertext = await new CryptoHelperV3().encryptToBase64(plaintext, password);
+
+	const prefix = _PREFIX_C;
 	const suffix = _SUFFIX_WITH_COMMENT;
 	const hint = withHint ? `${_HINT}my-hint${_HINT}` : '';
 
@@ -92,7 +91,7 @@ describe('mdenc CLI tool', () => {
 			const dir = path.join(tmpDir, 'list-inplace');
 			fs.mkdirSync(dir, { recursive: true });
 
-			const encrypted = await encryptInPlace('secret', 'pw', 2);
+			const encrypted = await encryptInPlace('secret', 'pw');
 			fs.writeFileSync(path.join(dir, 'encrypted.md'), `Some text ${encrypted} more text`);
 			fs.writeFileSync(path.join(dir, 'plain.md'), 'just plain text');
 
@@ -174,6 +173,22 @@ describe('mdenc CLI tool', () => {
 			expect(stdout).not.toContain('FAILED');
 		});
 
+		it.each([
+			['1.0', '36kq1U99vPjB3jbpQFNSI7Sg7z+moH2KsmfFHgeWnUqiFEXh030Sfr/0xoiVFD9J6Q2hNZ7xyvCupFaghys='],
+			['2.0', 'dbjSBLAWuxximMmiYQCibpxcWnWlw+urBNXtiRLZAMUieih6iQMgg9dzBmq9C32sPYTJQrHG9AHj9NxW5MLmlsYAG8dxS6Ot3hXbFmjF'],
+		])('reports a legacy whole-note version %s file as an unknown format', (version, encodedData) => {
+			fs.writeFileSync(path.join(tmpDir, 'note.mdenc'), JSON.stringify({ version, hint: '', encodedData }));
+
+			const tested = runMdenc(`test --passwords ${LEGACY_PASSWORD}`, tmpDir, false);
+			expect(tested.status).toBe(1);
+			expect(tested.stdout).toContain('FAILED => ./note.mdenc => Unknown format');
+
+			const outDir = path.join(tmpDir, 'out');
+			const decrypted = runMdenc(`decrypt --passwords ${LEGACY_PASSWORD} --outdir "${outDir}"`, tmpDir, false);
+			expect(decrypted.stdout).toContain('ERROR: Unknown format');
+			expect(fs.existsSync(path.join(outDir, 'note.md'))).toBe(false);
+		});
+
 		it('should fail for wrong password on whole-note', async () => {
 			const dir = path.join(tmpDir, 'test-wholenote-fail');
 			fs.mkdirSync(dir, { recursive: true });
@@ -187,52 +202,37 @@ describe('mdenc CLI tool', () => {
 			expect(stdout).toContain('FAILED');
 		});
 
-		it('should pass for correct password on inplace (version 2)', async () => {
-			const dir = path.join(tmpDir, 'test-inplace-v2');
+		it('should pass for correct password on inplace', async () => {
+			const dir = path.join(tmpDir, 'test-inplace');
 			fs.mkdirSync(dir, { recursive: true });
 
-			const encrypted = await encryptInPlace('secret', 'pw', 2);
+			const encrypted = await encryptInPlace('secret', 'pw');
 			fs.writeFileSync(path.join(dir, 'note.md'), `Text ${encrypted} end`);
 
 			const { stdout } = runMdenc('test --passwords pw', dir);
 			expect(stdout).toContain('PASSED');
 		});
 
-		it('should pass for correct password on inplace (version 1)', async () => {
-			const dir = path.join(tmpDir, 'test-inplace-v1');
-			fs.mkdirSync(dir, { recursive: true });
+		it.each(LEGACY_INLINE_BLOCKS)('does not detect or decrypt a legacy %s inline block', async (_name, block) => {
+			fs.writeFileSync(path.join(tmpDir, 'note.md'), `Text ${block} end`);
 
-			const encrypted = await encryptInPlace('secret', 'pw', 1);
-			fs.writeFileSync(path.join(dir, 'note.md'), `Text ${encrypted} end`);
-
-			const { stdout } = runMdenc('test --passwords pw', dir);
-			expect(stdout).toContain('PASSED');
+			expect(runMdenc('list', tmpDir).stdout).not.toContain('note.md');
+			const result = runMdenc(`test --passwords ${LEGACY_PASSWORD}`, tmpDir);
+			expect(result.stdout).not.toContain('PASSED');
+			expect(result.stdout).not.toContain('fixture café');
 		});
 
-		it('should pass for correct password on inplace (version 0/obsolete)', async () => {
-			const dir = path.join(tmpDir, 'test-inplace-v0');
-			fs.mkdirSync(dir, { recursive: true });
+		it('reports a legacy inline block that shares a note with v3 content as undecryptable', async () => {
+			const good = await encryptInPlace('good secret', LEGACY_PASSWORD);
+			fs.writeFileSync(path.join(tmpDir, 'note.md'), `${good}\n${LEGACY_INLINE_BLOCKS[2][1]}`);
 
-			const encrypted = await encryptInPlace('secret', 'pw', 0);
-			fs.writeFileSync(path.join(dir, 'note.md'), `Text ${encrypted} end`);
-
-			const { stdout } = runMdenc('test --passwords pw', dir);
-			expect(stdout).toContain('PASSED');
+			const result = runMdenc(`test --passwords ${LEGACY_PASSWORD}`, tmpDir, false);
+			expect(result.status).toBe(1);
+			expect(result.stdout).toContain('line 2, pos 3, cannot decrypt');
 		});
 
-		it('should pass for correct password on inplace (version 3)', async () => {
-			const dir = path.join(tmpDir, 'test-inplace-v3');
-			fs.mkdirSync(dir, { recursive: true });
-
-			const encrypted = await encryptInPlace('secret', 'pw', 3);
-			fs.writeFileSync(path.join(dir, 'note.md'), `Text ${encrypted} end`);
-
-			const { stdout } = runMdenc('test --passwords pw', dir);
-			expect(stdout).toContain('PASSED');
-		});
-
-		it.each([0, 1, 2, 3])('fails for a wrong password on inline version %i', async version => {
-			const encrypted = await encryptInPlace('secret', 'correct-pw', version);
+		it('fails for a wrong password on an inline block', async () => {
+			const encrypted = await encryptInPlace('secret', 'correct-pw');
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), encrypted);
 
 			const result = runMdenc('test --passwords wrong-pw another-wrong-pw', tmpDir, false);
@@ -244,8 +244,8 @@ describe('mdenc CLI tool', () => {
 		});
 
 		it('checks every block on one line, including visible markers and different passwords', async () => {
-			const first = await encryptInPlace('first secret', 'first-pw', 2);
-			const second = (await encryptInPlace('second secret', 'second-pw', 3))
+			const first = await encryptInPlace('first secret', 'first-pw');
+			const second = (await encryptInPlace('second secret', 'second-pw'))
 				.replace(_PREFIX_C, _PREFIX_C_VISIBLE).replace(_SUFFIX_WITH_COMMENT, _SUFFIX_NO_COMMENT);
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), `${first} between ${second}`);
 
@@ -259,8 +259,8 @@ describe('mdenc CLI tool', () => {
 		});
 
 		it('fails if a later block on the same line cannot be decrypted', async () => {
-			const good = await encryptInPlace('good secret', 'pw', 3);
-			const bad = await encryptInPlace('unrecoverable secret', 'other-pw', 3);
+			const good = await encryptInPlace('good secret', 'pw');
+			const bad = await encryptInPlace('unrecoverable secret', 'other-pw');
 			const content = `${good} between ${bad}`;
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), content);
 
@@ -273,8 +273,8 @@ describe('mdenc CLI tool', () => {
 		});
 
 		it('reports inline failures with the check alias and --fails while suppressing passes', async () => {
-			const good = await encryptInPlace('good secret', 'pw', 3);
-			const bad = await encryptInPlace('bad secret', 'other-pw', 3);
+			const good = await encryptInPlace('good secret', 'pw');
+			const bad = await encryptInPlace('bad secret', 'other-pw');
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), `${good} ${bad} ${good}`);
 
 			const result = runMdenc('check --passwords pw --fails', tmpDir, false);
@@ -285,8 +285,8 @@ describe('mdenc CLI tool', () => {
 		});
 
 		it('continues checking later lines after a block fails', async () => {
-			const bad = await encryptInPlace('bad secret', 'other-pw', 3);
-			const good = await encryptInPlace('good secret', 'pw', 3);
+			const bad = await encryptInPlace('bad secret', 'other-pw');
+			const good = await encryptInPlace('good secret', 'pw');
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), `${bad}\n${good}`);
 
 			const result = runMdenc('test --passwords pw', tmpDir, false);
@@ -297,7 +297,7 @@ describe('mdenc CLI tool', () => {
 		});
 
 		it('reports a malformed block after a successful block on the same line', async () => {
-			const good = await encryptInPlace('good secret', 'pw', 3);
+			const good = await encryptInPlace('good secret', 'pw');
 			const malformed = `${_PREFIX_C}${_HINT}unfinished hint${_SUFFIX_WITH_COMMENT}`;
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), `${good} ${malformed}`);
 
@@ -340,9 +340,8 @@ describe('mdenc CLI tool', () => {
 			const dir = path.join(tmpDir, 'test-inplace-hint');
 			fs.mkdirSync(dir, { recursive: true });
 
-			const ch = new CryptoHelper2304(16, 16, 210000);
-			const ciphertext = await ch.encryptToBase64('secret', 'pw');
-			const content = `${_PREFIX_B_VISIBLE}${_HINT}my hint${_HINT}${ciphertext}${_SUFFIX_NO_COMMENT}`;
+			const ciphertext = await new CryptoHelperV3().encryptToBase64('secret', 'pw');
+			const content = `${_PREFIX_C_VISIBLE}${_HINT}my hint${_HINT}${ciphertext}${_SUFFIX_NO_COMMENT}`;
 			fs.writeFileSync(path.join(dir, 'note.md'), content);
 
 			const { stdout } = runMdenc('test --passwords pw', dir);
@@ -400,27 +399,7 @@ describe('mdenc CLI tool', () => {
 			const outDir = path.join(dir, 'out');
 			fs.mkdirSync(dir, { recursive: true });
 
-			const encrypted = await encryptInPlace('inplace secret', 'pw', 2);
-			fs.writeFileSync(path.join(dir, 'note.md'), `Before ${encrypted} After`);
-
-			const { stdout } = runMdenc(`decrypt --passwords pw --outdir "${outDir}"`, dir);
-			expect(stdout).toContain('Decrypted');
-
-			const decryptedFile = path.join(outDir, 'note.md');
-			expect(fs.existsSync(decryptedFile)).toBe(true);
-			const content = fs.readFileSync(decryptedFile, 'utf8');
-			expect(content).toContain('inplace secret');
-			expect(content).toContain('Before');
-			expect(content).toContain('After');
-			expect(content).not.toContain('🔐');
-		});
-
-		it('should decrypt inplace encrypted content (version 3)', async () => {
-			const dir = path.join(tmpDir, 'decrypt-inplace-v3');
-			const outDir = path.join(dir, 'out');
-			fs.mkdirSync(dir, { recursive: true });
-
-			const encrypted = await encryptInPlace('gamma secret', 'pw', 3);
+			const encrypted = await encryptInPlace('gamma secret', 'pw');
 			fs.writeFileSync(path.join(dir, 'note.md'), `Before ${encrypted} After`);
 
 			const { stdout } = runMdenc(`decrypt --passwords pw --outdir "${outDir}"`, dir);
@@ -440,8 +419,8 @@ describe('mdenc CLI tool', () => {
 			const outDir = path.join(dir, 'out');
 			fs.mkdirSync(dir, { recursive: true });
 
-			const first = await encryptInPlace('first secret', 'pw', 2);
-			const second = await encryptInPlace('second secret', 'pw', 2);
+			const first = await encryptInPlace('first secret', 'pw');
+			const second = await encryptInPlace('second secret', 'pw');
 			fs.writeFileSync(path.join(dir, 'note.md'), `Before ${first} middle ${second} After`);
 
 			const { stdout } = runMdenc(`decrypt --passwords pw --outdir "${outDir}"`, dir);
@@ -461,7 +440,7 @@ describe('mdenc CLI tool', () => {
 		it.each(['$$', '$&', '$`', "$'"])('recovers replacement token %j literally in hidden and visible blocks', async token => {
 			const outDir = path.join(tmpDir, 'out');
 			const plaintext = `literal ${token} value`;
-			const hidden = await encryptInPlace(plaintext, 'pw', 3);
+			const hidden = await encryptInPlace(plaintext, 'pw');
 			const visible = hidden.replace(_PREFIX_C, _PREFIX_C_VISIBLE)
 				.replace(_SUFFIX_WITH_COMMENT, _SUFFIX_NO_COMMENT);
 			const source = `Before ${hidden} middle ${visible} After`;
@@ -481,9 +460,9 @@ describe('mdenc CLI tool', () => {
 			const outDir = path.join(tmpDir, 'out');
 			const firstText = "$$ $& $` $' $1 $<name>\ncafé 🥑";
 			const secondText = "second $& $$ $' $` block";
-			const first = await encryptInPlace(firstText, 'pw', 3);
-			const second = (await encryptInPlace(secondText, 'pw', 2))
-				.replace(_PREFIX_B, _PREFIX_B_VISIBLE).replace(_SUFFIX_WITH_COMMENT, _SUFFIX_NO_COMMENT);
+			const first = await encryptInPlace(firstText, 'pw');
+			const second = (await encryptInPlace(secondText, 'pw'))
+				.replace(_PREFIX_C, _PREFIX_C_VISIBLE).replace(_SUFFIX_WITH_COMMENT, _SUFFIX_NO_COMMENT);
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), `Before $$ ${first} middle $& ${second} After $'`);
 
 			runMdenc(`decrypt --passwords pw --outdir "${outDir}"`, tmpDir);
@@ -494,7 +473,7 @@ describe('mdenc CLI tool', () => {
 
 		it('inserts empty recovered plaintext without removing the surrounding text', async () => {
 			const outDir = path.join(tmpDir, 'out');
-			const encrypted = await encryptInPlace('', 'pw', 3);
+			const encrypted = await encryptInPlace('', 'pw');
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), `Before ${encrypted} After`);
 
 			runMdenc(`decrypt --passwords pw --outdir "${outDir}"`, tmpDir);
@@ -505,7 +484,7 @@ describe('mdenc CLI tool', () => {
 		it.each([false, true])('checks and exports literal lock markers in plaintext (visible: %s)', async visible => {
 			const outDir = path.join(tmpDir, 'out');
 			const plaintext = 'literal 🔐 value 🔐\n%%🔐γ not ciphertext 🔐%% and 🔐β text 🔐';
-			let encrypted = await encryptInPlace(plaintext, 'pw', 3);
+			let encrypted = await encryptInPlace(plaintext, 'pw');
 			if (visible) {
 				encrypted = encrypted.replace(_PREFIX_C, _PREFIX_C_VISIBLE)
 					.replace(_SUFFIX_WITH_COMMENT, _SUFFIX_NO_COMMENT);
@@ -526,10 +505,10 @@ describe('mdenc CLI tool', () => {
 
 		it('replaces original spans when recovered text contains another encrypted block', async () => {
 			const outDir = path.join(tmpDir, 'out');
-			const second = (await encryptInPlace('second secret', 'second-pw', 2))
-				.replace(_PREFIX_B, _PREFIX_B_VISIBLE).replace(_SUFFIX_WITH_COMMENT, _SUFFIX_NO_COMMENT);
+			const second = (await encryptInPlace('second secret', 'second-pw'))
+				.replace(_PREFIX_C, _PREFIX_C_VISIBLE).replace(_SUFFIX_WITH_COMMENT, _SUFFIX_NO_COMMENT);
 			const firstText = `recovered ${second}`;
-			const first = await encryptInPlace(firstText, 'first-pw', 3);
+			const first = await encryptInPlace(firstText, 'first-pw');
 			fs.writeFileSync(path.join(tmpDir, 'note.md'), `${first} middle ${second} repeated ${first}`);
 
 			const checked = runMdenc('test --passwords first-pw second-pw', tmpDir);
@@ -550,9 +529,9 @@ describe('mdenc CLI tool', () => {
 			fs.mkdirSync(outDir);
 			const output = path.join(outDir, 'note.md');
 			fs.writeFileSync(output, 'existing output');
-			const good = await encryptInPlace('good secret', 'pw', 3);
+			const good = await encryptInPlace('good secret', 'pw');
 			const bad = failure === 'wrong password'
-				? await encryptInPlace('bad secret', 'other-pw', 3)
+				? await encryptInPlace('bad secret', 'other-pw')
 				: `${_PREFIX_C}${_HINT}unfinished hint${_SUFFIX_WITH_COMMENT}`;
 			const source = `Before ${good}\n😀 ${bad} between ${good}`;
 			const inputFile = path.join(dir, 'note.md');

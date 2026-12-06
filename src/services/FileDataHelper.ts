@@ -1,13 +1,11 @@
-import { CryptoHelperFactory } from "./CryptoHelperFactory.ts";
-
-import { validateEnvelopeV3 } from './CryptoHelperV3.ts';
+import { CryptoHelperV3, validateEnvelopeV3 } from './CryptoHelperV3.ts';
 import type { CryptoEnvelopeV3 } from './CryptoHelperV3.ts';
 
 const blankFile = Symbol('blank-file');
 
 export class FileData {
 	
-	public version = '1.0';
+	public version = '3.0';
 	public hint: string;
 	public encodedData:string;
 	public kdf?: CryptoEnvelopeV3['kdf'];
@@ -21,26 +19,29 @@ export class FileData {
 	}
 }
 
+export class UnsupportedFileVersionError extends Error {
+	public readonly fileVersion: string;
+
+	constructor(fileVersion: string) {
+		super(`Unsupported encrypted note format (version ${fileVersion}). Only format version 3.0 can be opened.`);
+		this.name = 'UnsupportedFileVersionError';
+		this.fileVersion = fileVersion;
+	}
+}
+
 export class FileDataHelper{
 
 	public static DEFAULT_VERSION = '3.0';
 
 	public static async encrypt( pass: string, hint:string, text:string ) : Promise<FileData>{
-		const crypto = CryptoHelperFactory.BuildDefault();
-		const envelope = await crypto.encryptEnvelope(text, pass);
+		const envelope = await new CryptoHelperV3().encryptEnvelope(text, pass);
 		return Object.assign(new FileData(envelope.version, hint, envelope.encodedData), { kdf: envelope.kdf, cipher: envelope.cipher });
 	}
 
 	public static async decrypt( data: FileData, pass:string ) : Promise<string|null>{
 		if (data[blankFile]) return '';
-		if (data.version === '3.0') {
-			return await CryptoHelperFactory.BuildDefault().decryptEnvelope(data, pass);
-		}
-		if ( data.encodedData == '' ){
-			return '';
-		}
-		const crypto = CryptoHelperFactory.BuildFromFileDataOrThrow( data );
-		return await crypto.decryptFromBase64( data.encodedData, pass );
+		if (data.version !== FileDataHelper.DEFAULT_VERSION) return null;
+		return await new CryptoHelperV3().decryptEnvelope(data, pass);
 	}
 }
 
@@ -78,10 +79,10 @@ export class JsonFileEncoding {
 		) {
 			throw new Error('Invalid FileData JSON');
 		}
-		if (data.version === '3.0') {
-			const envelope = validateEnvelopeV3(data);
-			return Object.assign(new FileData(envelope.version, data.hint, envelope.encodedData), { kdf: envelope.kdf, cipher: envelope.cipher });
+		if (data.version !== FileDataHelper.DEFAULT_VERSION) {
+			throw new UnsupportedFileVersionError(data.version);
 		}
-		return new FileData( data.version, data.hint, data.encodedData );
+		const envelope = validateEnvelopeV3(data);
+		return Object.assign(new FileData(envelope.version, data.hint, envelope.encodedData), { kdf: envelope.kdf, cipher: envelope.cipher });
 	}
 }

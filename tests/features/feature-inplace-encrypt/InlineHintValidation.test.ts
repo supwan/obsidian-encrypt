@@ -8,7 +8,7 @@ import DecryptModal from '../../../src/features/feature-inplace-encrypt/DecryptM
 import FeatureInplaceEncrypt from '../../../src/features/feature-inplace-encrypt/FeatureInplaceEncrypt.ts';
 import type { Decryptable } from '../../../src/features/feature-inplace-encrypt/Decryptable.ts';
 import { FeatureInplaceTextAnalysis } from '../../../src/features/feature-inplace-encrypt/featureInplaceTextAnalysis.ts';
-import { CryptoHelperFactory } from '../../../src/services/CryptoHelperFactory.ts';
+import { CryptoHelperV3 } from '../../../src/services/CryptoHelperV3.ts';
 import { SessionPasswordService } from '../../../src/services/SessionPasswordService.ts';
 
 type Row = {
@@ -195,7 +195,7 @@ describe('inline password hint validation', () => {
 	});
 
 	it.each(invalidHints)('guards the encryption writer against hint %j bypassing the dialog', async hint => {
-		const encrypt = vi.spyOn(CryptoHelperFactory.BuildDefault(), 'encryptToBase64');
+		const encrypt = vi.spyOn(CryptoHelperV3.prototype, 'encryptToBase64');
 		expect(await actions.encryptSelection(editor, { text: 'secret', hint }, 'pw', start, end, true)).toBe(false);
 
 		expect(encrypt).not.toHaveBeenCalled();
@@ -213,14 +213,14 @@ describe('inline password hint validation', () => {
 
 		expect(parsed.hint ?? '').toBe(hint);
 		expect(parsed.showInReadingView).toBe(visible);
-		expect(await CryptoHelperFactory.BuildFromDecryptableOrThrow(parsed).decryptFromBase64(parsed.base64CipherText, 'pw')).toBe('secret');
+		expect(await new CryptoHelperV3().decryptFromBase64(parsed.base64CipherText, 'pw')).toBe('secret');
 	});
 
 	it('does not re-save decrypted text with a reserved hint', async () => {
 		let dialog: DecryptModal | undefined;
 		vi.spyOn(DecryptModal.prototype, 'open').mockImplementation(function (this: DecryptModal) { dialog = this; });
-		const ciphertext = await CryptoHelperFactory.BuildDefault().encryptToBase64('secret', 'pw');
-		await actions.decryptSelection(editor, { version: 3, base64CipherText: ciphertext, hint: 'old 🔐 hint', showInReadingView: true }, 'pw', start, end);
+		const ciphertext = await new CryptoHelperV3().encryptToBase64('secret', 'pw');
+		await actions.decryptSelection(editor, { base64CipherText: ciphertext, hint: 'old 🔐 hint', showInReadingView: true }, 'pw', start, end);
 		dialog!.save = true;
 		dialog!.text = 'edited secret';
 		await dialog!.onClose();
@@ -232,7 +232,7 @@ describe('inline password hint validation', () => {
 	it('can re-save existing inline text without a hint', async () => {
 		let dialog: DecryptModal | undefined;
 		vi.spyOn(DecryptModal.prototype, 'open').mockImplementation(function (this: DecryptModal) { dialog = this; });
-		const ciphertext = await CryptoHelperFactory.BuildDefault().encryptToBase64('secret', 'pw');
+		const ciphertext = await new CryptoHelperV3().encryptToBase64('secret', 'pw');
 		const parsed = new FeatureInplaceTextAnalysis(`🔐γ ${ciphertext} 🔐`).decryptable!;
 		await actions.decryptSelection(editor, parsed, 'pw', start, end);
 		dialog!.save = true;
@@ -241,6 +241,6 @@ describe('inline password hint validation', () => {
 
 		await vi.waitFor(() => expect(replaceSelection).toHaveBeenCalled());
 		const saved = new FeatureInplaceTextAnalysis(payload).decryptable!;
-		expect(await CryptoHelperFactory.BuildFromDecryptableOrThrow(saved).decryptFromBase64(saved.base64CipherText, 'pw')).toBe('edited secret');
+		expect(await new CryptoHelperV3().decryptFromBase64(saved.base64CipherText, 'pw')).toBe('edited secret');
 	});
 });

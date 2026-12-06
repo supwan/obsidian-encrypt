@@ -16,6 +16,12 @@ Please report any bugs or features requests [here](https://github.com/meld-cp/ob
 
 The full change log can be found on the [releases](https://github.com/meld-cp/obsidian-encrypt/releases) page.
 
+## Unreleased
+
+### Breaking Changes
+
+* Removed support for all legacy encryption formats: whole-note v1/v2 and inline obsolete (`🔐`), alpha (`🔐α`) and beta (`🔐β`) blocks. Only v3 (PBKDF2-HMAC-SHA512 at 220,000 iterations, AES-256-GCM) is read or written. Notes encrypted with the legacy formats cannot be opened or recovered with this plugin or its recovery tools; opening a legacy whole note shows an "Unsupported encrypted note format" notice.
+
 ## v3.1.1
 
 ### Improvements

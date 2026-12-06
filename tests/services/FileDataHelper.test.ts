@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FileData, FileDataHelper, JsonFileEncoding } from '../../src/services/FileDataHelper.ts';
+import { FileData, FileDataHelper, JsonFileEncoding, UnsupportedFileVersionError } from '../../src/services/FileDataHelper.ts';
 
 describe('FileData', () => {
 	it('should construct with given values', () => {
@@ -46,10 +46,14 @@ describe('FileDataHelper', () => {
 			expect(decrypted).toBeNull();
 		});
 
-		it('should return empty string for empty encodedData', async () => {
-			const data = new FileData('2.0', '', '');
-			const decrypted = await FileDataHelper.decrypt(data, password);
+		it('should return empty string for a blank file', async () => {
+			const decrypted = await FileDataHelper.decrypt(JsonFileEncoding.decode(''), password);
 			expect(decrypted).toBe('');
+		});
+
+		it.each(['1.0', '2.0', '4.0'])('should not decrypt FileData with version %s', async version => {
+			const data = new FileData(version, '', 'c29tZS1jaXBoZXI=');
+			expect(await FileDataHelper.decrypt(data, password)).toBeNull();
 		});
 	});
 
@@ -67,28 +71,35 @@ describe('FileDataHelper', () => {
 describe('JsonFileEncoding', () => {
 	describe('encode', () => {
 		it('should produce valid JSON', () => {
-			const data = new FileData('2.0', 'hint', 'data');
+			const data = new FileData('3.0', 'hint', 'data');
 			const encoded = JsonFileEncoding.encode(data);
 			const parsed = JSON.parse(encoded);
-			expect(parsed.version).toBe('2.0');
+			expect(parsed.version).toBe('3.0');
 			expect(parsed.hint).toBe('hint');
 			expect(parsed.encodedData).toBe('data');
 		});
 
 		it('should produce pretty-printed JSON', () => {
-			const data = new FileData('2.0', 'hint', 'data');
+			const data = new FileData('3.0', 'hint', 'data');
 			const encoded = JsonFileEncoding.encode(data);
 			expect(encoded.includes('\n')).toBe(true);
 		});
 	});
 
 	describe('decode', () => {
-		it('should decode valid JSON into FileData', () => {
-			const json = JSON.stringify({ version: '2.0', hint: 'hint', encodedData: 'data' });
-			const data = JsonFileEncoding.decode(json);
-			expect(data.version).toBe('2.0');
+		it('should decode valid v3 JSON into FileData', async () => {
+			const encrypted = await FileDataHelper.encrypt('pw', 'hint', 'secret');
+			const data = JsonFileEncoding.decode(JSON.stringify(encrypted));
+			expect(data.version).toBe('3.0');
 			expect(data.hint).toBe('hint');
-			expect(data.encodedData).toBe('data');
+			expect(data.encodedData).toBe(encrypted.encodedData);
+			expect(await FileDataHelper.decrypt(data, 'pw')).toBe('secret');
+		});
+
+		it.each(['1.0', '2.0', '4.0'])('should reject legacy or unknown version %s', version => {
+			const json = JSON.stringify({ version, hint: 'hint', encodedData: 'c29tZS1jaXBoZXI=' });
+			expect(() => JsonFileEncoding.decode(json)).toThrow(UnsupportedFileVersionError);
+			expect(() => JsonFileEncoding.decode(json)).toThrow(`version ${version}`);
 		});
 
 		it('should return default FileData for empty string', () => {
@@ -123,15 +134,15 @@ describe('JsonFileEncoding', () => {
 		});
 
 		it('should return true for encoded FileData JSON', () => {
-			const data = new FileData('2.0', 'hint', 'data');
+			const data = new FileData('3.0', 'hint', 'data');
 			const encoded = JsonFileEncoding.encode(data);
 			expect(JsonFileEncoding.isEncoded(encoded)).toBe(true);
 		});
 	});
 
 	describe('encode/decode round-trip', () => {
-		it('should round-trip FileData through JSON', () => {
-			const original = new FileData('2.0', 'my hint', 'encrypted-content');
+		it('should round-trip FileData through JSON', async () => {
+			const original = await FileDataHelper.encrypt('pw', 'my hint', 'content');
 			const encoded = JsonFileEncoding.encode(original);
 			const decoded = JsonFileEncoding.decode(encoded);
 			expect(decoded.version).toBe(original.version);

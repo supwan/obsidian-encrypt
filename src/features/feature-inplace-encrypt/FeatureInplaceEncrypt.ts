@@ -7,7 +7,7 @@ import { IFeatureInplaceEncryptSettings } from "./IFeatureInplaceEncryptSettings
 import PasswordModal from "./PasswordModal.ts";
 import { UiHelper } from "../../services/UiHelper.ts";
 import { SessionPasswordService } from "../../services/SessionPasswordService.ts";
-import { CryptoHelperFactory } from "../../services/CryptoHelperFactory.ts";
+import { CryptoHelperV3 } from "../../services/CryptoHelperV3.ts";
 import { Decryptable } from "./Decryptable.ts";
 import { getInlineHintError } from './InlineHintValidation.ts';
 import { FeatureInplaceTextAnalysis } from "./featureInplaceTextAnalysis.ts";
@@ -187,7 +187,7 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 	}
 	
 	private async showDecryptedResultForPassword( decryptable: Decryptable, pw:string ): Promise<boolean> {
-		const crypto =  CryptoHelperFactory.BuildFromDecryptableOrThrow( decryptable );
+		const crypto = new CryptoHelperV3();
 
 		const decryptedText = await crypto.decryptFromBase64( decryptable.base64CipherText, pw );
 
@@ -683,7 +683,7 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 			return false;
 		}
 		//encrypt
-		const crypto = CryptoHelperFactory.BuildDefault();
+		const crypto = new CryptoHelperV3();
 		const encodedText = this.encodeEncryption(
 			await crypto.encryptToBase64(encryptable.text, password),
 			encryptable.hint,
@@ -705,7 +705,7 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 
 		// decrypt
 
-		const crypto = CryptoHelperFactory.BuildFromDecryptableOrThrow(decryptable);
+		const crypto = new CryptoHelperV3();
 		const decryptedText = await crypto.decryptFromBase64(decryptable.base64CipherText, password);
 		if (decryptedText === null) {
 			if (!silentFailure) new Notice('❌ Decryption failed!');

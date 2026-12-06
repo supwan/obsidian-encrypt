@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { CryptoHelperV3, encodeInlineV3, decodeInlineV3, validateEnvelopeV3 } from '../../src/services/CryptoHelperV3.ts';
 import { FileDataHelper, JsonFileEncoding } from '../../src/services/FileDataHelper.ts';
-import { CryptoHelperFactory } from '../../src/services/CryptoHelperFactory.ts';
 import { FeatureInplaceTextAnalysis } from '../../src/features/feature-inplace-encrypt/featureInplaceTextAnalysis.ts';
 
 const password = 'independent-v3-password';
@@ -34,8 +33,7 @@ describe('self-describing v3 encryption', () => {
 		expect(await FileDataHelper.decrypt(wholeNote, password)).toBe(text);
 		for (const marked of [`%%🔐γ 💡hint💡${inline} 🔐%%`, `🔐γ ${inline} 🔐`]) {
 			const parsed = new FeatureInplaceTextAnalysis(marked).decryptable!;
-			expect(parsed.version).toBe(3);
-			expect(await CryptoHelperFactory.BuildFromDecryptableOrThrow(parsed).decryptFromBase64(parsed.base64CipherText, password)).toBe(text);
+			expect(await new CryptoHelperV3().decryptFromBase64(parsed.base64CipherText, password)).toBe(text);
 		}
 		expect(encodeInlineV3(envelope)).toBe(inline);
 		expect(decodeInlineV3(inline)).toEqual(envelope);

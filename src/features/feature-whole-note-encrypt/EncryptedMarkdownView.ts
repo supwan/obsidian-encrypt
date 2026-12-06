@@ -1,5 +1,5 @@
 import { MarkdownView, Notice, TFile, ViewStateResult, resolveSubpath } from "obsidian";
-import { FileData, FileDataHelper, JsonFileEncoding } from "../../services/FileDataHelper.ts";
+import { FileData, FileDataHelper, JsonFileEncoding, UnsupportedFileVersionError } from "../../services/FileDataHelper.ts";
 import { PasswordAndHint, SessionPasswordService } from "../../services/SessionPasswordService.ts";
 import PluginPasswordModal from "../../PluginPasswordModal.ts";
 import { ENCRYPTED_FILE_EXTENSIONS } from "../../services/Constants.ts";
@@ -96,7 +96,15 @@ export class EncryptedMarkdownView extends MarkdownView {
 
 			const fileContents = await this.app.vault.read( file );
 			if (!isCurrentRequest()) return;
-			const encryptedData = JsonFileEncoding.decode( fileContents );
+			let encryptedData: FileData;
+			try {
+				encryptedData = JsonFileEncoding.decode( fileContents );
+			} catch (error) {
+				if (!(error instanceof UnsupportedFileVersionError)) throw error;
+				new Notice(error.message, 10000);
+				this.leaf.detach();
+				return;
+			}
 
 			const cachedPasswordAndHint = await SessionPasswordService.getByFile( file );
 			if (!isCurrentRequest()) return;
@@ -361,12 +369,9 @@ export class EncryptedMarkdownView extends MarkdownView {
 			const passwordAndHint = newPasswordAndHint ?? this.passwordAndHint;
 			
 			const unencryptedDataToSave = this.getUnencryptedViewData();
-			// If the file was opened from an older encryption format, rewrite it as v3 on the next save.
-			const needsVersionUpgrade = this.encryptedData != null && this.encryptedData.version !== FileDataHelper.DEFAULT_VERSION;
-			
+
 			if (
 				newPasswordAndHint == null
-				&& !needsVersionUpgrade
 				&& !this.dataWasChangedSinceLastSave
 				&& this.cachedUnencryptedData.length == unencryptedDataToSave.length
 				&& this.cachedUnencryptedData == unencryptedDataToSave
