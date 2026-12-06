@@ -6,7 +6,7 @@ import DecryptModal from '../../../src/features/feature-inplace-encrypt/DecryptM
 import FeatureInplaceEncrypt from '../../../src/features/feature-inplace-encrypt/FeatureInplaceEncrypt.ts';
 import type { Decryptable } from '../../../src/features/feature-inplace-encrypt/Decryptable.ts';
 import { FeatureInplaceTextAnalysis } from '../../../src/features/feature-inplace-encrypt/featureInplaceTextAnalysis.ts';
-import { CryptoHelperFactory } from '../../../src/services/CryptoHelperFactory.ts';
+import { CryptoHelperV3 } from '../../../src/services/CryptoHelperV3.ts';
 
 const ui = vi.hoisted(() => ({
 	modal: null as DecryptModal | null,
@@ -89,8 +89,7 @@ describe('decrypted text popup modes', () => {
 		feature.plugin = { app: { vault: { modify } } } as unknown as MeldEncrypt;
 		actions = feature as unknown as InlineActions;
 		encrypted = {
-			version: 3,
-			base64CipherText: await CryptoHelperFactory.BuildDefault().encryptToBase64(text, 'pw'),
+			base64CipherText: await new CryptoHelperV3().encryptToBase64(text, 'pw'),
 			hint: 'ordinary hint',
 			showInReadingView: true,
 		};
@@ -142,14 +141,14 @@ describe('decrypted text popup modes', () => {
 		const saved = new FeatureInplaceTextAnalysis(payload).decryptable!;
 		expect(saved.hint).toBe(encrypted.hint);
 		expect(saved.showInReadingView).toBe(visible);
-		expect(await CryptoHelperFactory.BuildFromDecryptableOrThrow(saved).decryptFromBase64(saved.base64CipherText, 'pw')).toBe(editedText);
+		expect(await new CryptoHelperV3().decryptFromBase64(saved.base64CipherText, 'pw')).toBe(editedText);
 		expect(editor.setSelection).toHaveBeenCalledWith(start, end);
 	});
 
 	it('reports an asynchronous encryption failure without replacing the original ciphertext', async () => {
 		await actions.decryptSelection(editor, encrypted, 'pw', start, end);
 		const failure = new Error('encryption unavailable');
-		vi.spyOn(CryptoHelperFactory.BuildDefault(), 'encryptToBase64').mockRejectedValueOnce(failure);
+		vi.spyOn(CryptoHelperV3.prototype, 'encryptToBase64').mockRejectedValueOnce(failure);
 		const log = vi.spyOn(console, 'error').mockImplementation(() => {});
 		ui.textarea!.value = 'unsaved edit';
 		click('Save');
@@ -167,5 +166,39 @@ describe('decrypted text popup modes', () => {
 
 		expect(replaceSelection).toHaveBeenCalledWith(text);
 		expect(ui.modal?.decryptInPlace).toBe(true);
+	});
+});
+
+describe('reading-view marker click', () => {
+	type ReadingActions = {
+		handleReadingIndicatorClick(path: string, analysis: FeatureInplaceTextAnalysis): Promise<void>;
+		showDecryptedTextIfPasswordKnown(path: string, value: Decryptable): Promise<boolean>;
+		fetchPasswordFromUser(hint: string): Promise<string | null | undefined>;
+	};
+	let actions: ReadingActions;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		actions = new FeatureInplaceEncrypt() as unknown as ReadingActions;
+	});
+
+	afterEach(() => vi.restoreAllMocks());
+
+	it.each(['🔐 abc 🔐', '🔐α abc 🔐', '🔐β 💡hint💡abc 🔐'])('reports %s as an unsupported legacy format without asking for a password', async marker => {
+		const known = vi.spyOn(actions, 'showDecryptedTextIfPasswordKnown');
+		const prompt = vi.spyOn(actions, 'fetchPasswordFromUser');
+
+		await actions.handleReadingIndicatorClick('note.md', new FeatureInplaceTextAnalysis(marker));
+
+		expect(Notice).toHaveBeenCalledOnce();
+		expect(vi.mocked(Notice).mock.calls[0][0]).toContain('no longer supported');
+		expect(known).not.toHaveBeenCalled();
+		expect(prompt).not.toHaveBeenCalled();
+	});
+
+	it('still reports a malformed v3 block as a decryption failure', async () => {
+		await actions.handleReadingIndicatorClick('note.md', new FeatureInplaceTextAnalysis('🔐γ 💡unterminated hint 🔐'));
+
+		expect(Notice).toHaveBeenCalledWith('❌ Decryption failed!');
 	});
 });

@@ -1,4 +1,3 @@
-import type { ICryptoHelper } from './ICryptoHelper.ts';
 import { base64ToBytes, bytesToBase64 as encodeBase64 } from './Base64.ts';
 
 export { encodeBase64 };
@@ -108,7 +107,7 @@ async function deriveKey(password: string, envelope: CryptoEnvelopeV3): Promise<
 	}, material, { name: 'AES-GCM', length: envelope.cipher.keyLength }, false, ['encrypt', 'decrypt']);
 }
 
-export class CryptoHelperV3 implements ICryptoHelper {
+export class CryptoHelperV3 {
 	public async encryptEnvelope(text: string, password: string): Promise<CryptoEnvelopeV3> {
 		const metadata = header(V3_DEFAULT_ITERATIONS, crypto.getRandomValues(new Uint8Array(16)), crypto.getRandomValues(new Uint8Array(12)));
 		const envelope = { ...metadata, encodedData: '' };

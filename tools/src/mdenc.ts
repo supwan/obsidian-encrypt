@@ -2,8 +2,8 @@ import * as yargs from 'yargs'
 import { hideBin } from 'yargs/helpers'
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { CryptoHelperFactory } from '../../src/services/CryptoHelperFactory.ts';
-import { FileDataHelper, JsonFileEncoding } from "../../src/services/FileDataHelper.ts";
+import { CryptoHelperV3 } from '../../src/services/CryptoHelperV3.ts';
+import { FileData, FileDataHelper, JsonFileEncoding, UnsupportedFileVersionError } from "../../src/services/FileDataHelper.ts";
 import * as Constants from '../../src/services/Constants.ts';
 import * as InPlaceConstants from '../../src/features/feature-inplace-encrypt/FeatureInplaceConstants.ts';
 import { FeatureInplaceTextAnalysis } from '../../src/features/feature-inplace-encrypt/featureInplaceTextAnalysis.ts';
@@ -57,7 +57,7 @@ interface InlineBlock {
 
 type InlineDecryption = InlineBlock & (
     | { success: true; match: PasswordMatch }
-    | { success: false; error: 'cannot decrypt' | 'unknown format' | 'unable to decrypt' }
+    | { success: false; error: 'cannot decrypt' | 'unable to decrypt' }
 );
 
 function* scanInlineBlocks(content: string): IterableIterator<InlineBlock> {
@@ -88,17 +88,22 @@ async function* decryptInlineBlocks(content: string, passwords: string[]): Async
             continue;
         }
         const decryptable = analysis.decryptable;
-        const helper = CryptoHelperFactory.BuildFromDecryptableOrNull(decryptable);
-        if (helper == null) {
-            yield { ...block, success: false, error: 'unknown format' };
-            continue;
-        }
+        const helper = new CryptoHelperV3();
         const match = await tryPasswords(passwords, password => helper.decryptFromBase64(decryptable.base64CipherText, password));
         if (match == null) {
             yield { ...block, success: false, error: 'unable to decrypt' };
         } else {
             yield { ...block, success: true, match };
         }
+    }
+}
+
+function decodeSupportedFileData(content: string): FileData | null {
+    try {
+        return JsonFileEncoding.decode(content);
+    } catch (error) {
+        if (error instanceof UnsupportedFileVersionError) return null;
+        throw error;
     }
 }
 
@@ -233,10 +238,8 @@ class TestCommandHandler {
             };
         }
 
-        const fileData = JsonFileEncoding.decode( listing.content || '' );
-
-        const ch = CryptoHelperFactory.BuildFromFileDataOrNull( fileData );
-        if ( ch == null ){
+        const fileData = decodeSupportedFileData( listing.content || '' );
+        if ( fileData == null ){
             return {
                 listing,
                 success: false,
@@ -381,10 +384,8 @@ class DecryptCommandHandler{
             };
         }
 
-        const fileData = JsonFileEncoding.decode( listing.content || '' );
-
-        const ch = CryptoHelperFactory.BuildFromFileDataOrNull( fileData );
-        if ( ch == null ){
+        const fileData = decodeSupportedFileData( listing.content || '' );
+        if ( fileData == null ){
             return {
                 listing,
                 success: false,

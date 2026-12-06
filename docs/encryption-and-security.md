@@ -47,9 +47,9 @@ There is no password reset that recovers encrypted content. Keep access to passw
 
 ## Older encrypted content
 
-The plugin still reads released whole-note v1/v2 files and older inline formats. The parameters above describe **v3**, not every legacy format.
+This plugin reads and writes **only v3**. Content encrypted by earlier versions of Meld Encrypt (whole-note format v1/v2, and inline blocks marked `🔐`, `🔐α` or `🔐β`) **cannot be opened or recovered with this plugin or its recovery tools**. Those formats used weak key derivation, and the oldest reused a fixed IV, so their readers were removed rather than kept as a downgrade path.
 
-Saving a legacy whole encrypted note upgrades it to the current format. An older inline block upgrades when you edit and save it through the editor's decryption dialog. Simply revealing text does not upgrade the stored block.
+Opening an older whole encrypted note shows an "Unsupported encrypted note format" notice and closes the note without asking for a password; the same happens if an open note is replaced on disk by an older-format file. Older inline blocks cannot be decrypted from the editor, and clicking one in Reading view shows a notice that the format is no longer supported. If you have such content, decrypt it with the original Meld Encrypt plugin before switching.
 
 ## Further details and recovery
 

@@ -123,11 +123,11 @@ For editor, password-dialog, or save-flow changes, optionally run:
 npm run smoke:desktop
 ```
 
-This Linux-only command builds the production plugin and runs nine functional
+This Linux-only command builds the production plugin and runs seven functional
 checks in a fresh vault: plugin loading, ribbon visibility across delayed plugin
 reloads, whole-note encryption, password changes
 and reopening, conversion of unsaved edits, heading navigation in Reading view
-and Live Preview, cursor and scroll preservation across mode switches, inline editing with hints and marker visibility, and legacy whole-note and inline upgrades. It was verified with
+and Live Preview, cursor and scroll preservation across mode switches, and inline editing with hints and marker visibility. It was verified with
 Obsidian 1.14.4. It is separate from `npm test` and `release:check`.
 
 Use `--obsidian /path/to/Obsidian.AppImage` to choose an executable, or
@@ -152,7 +152,7 @@ Nothing is committed, pushed, tagged, or published by the command.
 * `src/services/PasswordForm.ts` owns password and confirmation fields, hint editing, validation, and Enter-key navigation for both password dialogs. Keep validation separate from submission: navigation must not confirm a result that can still be cancelled. Inline-only hint restrictions are supplied by the inline dialog; its marker-visibility and text controls remain in that dialog.
 * `FeatureInplaceEncrypt.encryptSelection()` is the shared writer for new inline text and edited text saved from the decryption dialog. It validates hints, encrypts with the default format, formats markers, and replaces the selection. Re-saving preserves the existing password, hint, and marker visibility.
 * `FeatureWholeNoteEncryptV2.addEncryptedNoteMenuItems()` defines the shared **Change password** and **Lock & close** actions. Keep eligibility checks in the editor and file menu handlers; the file menu requires the selected file to match the active encrypted view.
-* `src/services/Base64.ts` provides chunked byte encoding and decoding with `atob`'s legacy tolerance. Keep v3's canonical Base64 validation in the `decodeBase64()` function in `CryptoHelperV3.ts`; do not apply those stricter rules to legacy readers. The v3 module retains its `encodeBase64` export.
+* `src/services/Base64.ts` provides chunked byte encoding and permissive `atob` decoding. Keep v3's canonical Base64 validation in the `decodeBase64()` function in `CryptoHelperV3.ts`. The v3 module retains its `encodeBase64` export.
 * `tools/src/mdenc.ts` shares original-input block scanning and password attempts between checking and recovery. Build recovered output from source spans without rescanning or replacing text inside recovered plaintext. An inline note must decrypt completely before its output is written; checking continues to report later blocks after a failure.
 
 ## Manually Installing the Plugin
@@ -226,10 +226,16 @@ but decryption uses the stored count. Invalid Base64, unknown metadata fields,
 unsupported parameters, wrong lengths, truncated tags, and out-of-range counts
 are rejected. Valid-looking metadata changes fail GCM authentication.
 
-Whole-note v1/v2 and inline obsolete/alpha/beta formats retain their existing
-readers. Saving a legacy whole note upgrades it; inline content upgrades when
-edited and saved through its decryption modal. Earlier experimental v3 layouts
-are not supported. Physically blank files retain the existing initialization
+v3 is the only supported format. Readers for the earlier whole-note v1/v2 and
+inline obsolete/alpha/beta formats were removed because those formats are
+cryptographically weak (v0 reused a fixed IV with an unsalted SHA-256 key; v1
+used a hard-coded salt and 1,000 PBKDF2 iterations). A whole-note file with any
+other `version` is rejected with `UnsupportedFileVersionError`, both when a
+note is opened and when an open note's file is replaced on disk; the view
+closes without saving. Inline blocks with the old markers are not recognized as
+encrypted, except that Reading view still renders a marker for them, and
+clicking it reports the format as unsupported instead of prompting for a password. Earlier experimental v3
+layouts are not supported either. Physically blank files retain the existing initialization
 behavior, but serialized v3 envelopes always require authenticated ciphertext,
 even for empty text.
 

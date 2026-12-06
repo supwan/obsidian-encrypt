@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MarkdownView, resolveSubpath } from 'obsidian';
+import { MarkdownView, Notice, resolveSubpath } from 'obsidian';
 import { FileData, FileDataHelper, JsonFileEncoding } from '../../../src/services/FileDataHelper.ts';
 import { SessionPasswordService } from '../../../src/services/SessionPasswordService.ts';
 import PluginPasswordModal from '../../../src/PluginPasswordModal.ts';
@@ -80,6 +80,17 @@ vi.mock('obsidian', () => ({
 
 import { EncryptedMarkdownView } from '../../../src/features/feature-whole-note-encrypt/EncryptedMarkdownView.ts';
 
+// A structurally valid v3 envelope whose payload carries a readable label for mocked decryption.
+function v3Json(label: string): string {
+	return JSON.stringify({
+		version: '3.0', hint: '',
+		kdf: { name: 'PBKDF2', hash: 'SHA-512', iterations: 220000, salt: btoa('s'.repeat(16)) },
+		cipher: { name: 'AES-GCM', keyLength: 256, iv: btoa('i'.repeat(12)), tagLength: 128 },
+		encodedData: btoa(label.padEnd(16, '.')),
+	});
+}
+const labelOf = (data: FileData) => atob(data.encodedData).replace(/\.+$/, '');
+
 describe('mode-switch position preservation', () => {
 	afterEach(() => vi.restoreAllMocks());
 
@@ -115,7 +126,7 @@ describe('mode-switch position preservation', () => {
 	});
 });
 
-describe('EncryptedMarkdownView save upgrades versions', () => {
+describe('EncryptedMarkdownView saving', () => {
 	let view: EncryptedMarkdownView;
 
 	beforeEach(() => {
@@ -123,7 +134,7 @@ describe('EncryptedMarkdownView save upgrades versions', () => {
 		view.file = { extension: 'mdenc', basename: 'note', path: '/note.mdenc' } as any;
 		view.isSavingEnabled = true;
 		view.passwordAndHint = { password: 'pw', hint: 'hint' };
-		view.encryptedData = new FileData('2.0', 'hint', 'old-cipher');
+		view.encryptedData = new FileData('3.0', 'hint', 'old-cipher');
 		view.setViewData('plain text', false);
 		view.dataWasChangedSinceLastSave = false;
 	});
@@ -132,21 +143,18 @@ describe('EncryptedMarkdownView save upgrades versions', () => {
 		vi.restoreAllMocks();
 	});
 
-	it('should re-encrypt old whole-note data as v3 when saving unchanged plaintext', async () => {
+	it('does not re-encrypt plaintext that is unchanged since it was loaded', async () => {
+		const write = vi.spyOn(MarkdownView.prototype, 'save');
+		const encrypt = vi.spyOn(FileDataHelper, 'encrypt');
+
 		await view.save();
 
-		expect(view.encryptedData?.version).toBe('3.0');
-		expect(view.encryptedData?.hint).toBe('hint');
-		expect((view as any).savedData).toBeDefined();
-
-		const saved = JsonFileEncoding.decode((view as any).savedData!);
-		expect(saved.version).toBe('3.0');
-		expect(saved.hint).toBe('hint');
-		const decrypted = await FileDataHelper.decrypt(saved, 'pw');
-		expect(decrypted).toBe('plain text');
+		expect(write).not.toHaveBeenCalled();
+		expect(encrypt).not.toHaveBeenCalled();
+		expect((view as any).savedData).toBeUndefined();
 	});
 
-	it('should mark edited plaintext as changed and upgrade it to v3 on save', async () => {
+	it('should mark edited plaintext as changed and save it as v3', async () => {
 		view.setViewData('edited plain text', false);
 
 		expect(view.dataWasChangedSinceLastSave).toBe(true);
@@ -160,7 +168,7 @@ describe('EncryptedMarkdownView save upgrades versions', () => {
 		expect(decrypted).toBe('edited plain text');
 	});
 
-	it('should upgrade old encrypted note even when edited plaintext looks like JSON', async () => {
+	it('should save edited plaintext that looks like JSON', async () => {
 		const jsonLikePlaintext = JSON.stringify({ title: 'json looking note', nested: { key: 'value' } });
 
 		view.setViewData(jsonLikePlaintext, false);
@@ -175,6 +183,23 @@ describe('EncryptedMarkdownView save upgrades versions', () => {
 		expect(saved.version).toBe('3.0');
 		const decrypted = await FileDataHelper.decrypt(saved, 'pw');
 		expect(decrypted).toBe(jsonLikePlaintext);
+	});
+
+	it.each(['1.0', '2.0'])('closes without saving when the open file is replaced by a legacy version %s file', async version => {
+		const decrypt = vi.spyOn(FileDataHelper, 'decrypt');
+		const write = vi.spyOn(MarkdownView.prototype, 'save');
+		vi.mocked(Notice).mockClear();
+
+		view.setViewData(JSON.stringify({ version, hint: '', encodedData: 'c29tZS1jaXBoZXI=' }), false);
+
+		expect(Notice).toHaveBeenCalledWith(expect.stringContaining(`version ${version}`), 10000);
+		expect(view.leaf.detach).toHaveBeenCalled();
+		expect(view.isSavingEnabled).toBe(false);
+		expect(view.dataWasChangedSinceLastSave).toBe(false);
+		expect(view.getViewData()).toBe('plain text');
+		expect(decrypt).not.toHaveBeenCalled();
+		await view.save();
+		expect(write).not.toHaveBeenCalled();
 	});
 
 	it('retries edited v3 plaintext after a failed write without requiring another edit', async () => {
@@ -206,7 +231,7 @@ describe('EncryptedMarkdownView save upgrades versions', () => {
 		vi.spyOn(FileDataHelper, 'decrypt')
 			.mockImplementationOnce(() => new Promise(resolve => { resolveOlder = resolve; }))
 			.mockResolvedValueOnce('newer plaintext');
-		const encoded = JsonFileEncoding.encode(new FileData('2.0', 'hint', 'ciphertext'));
+		const encoded = v3Json('ciphertext');
 
 		view.setViewData(encoded, false);
 		view.setViewData(encoded, false);
@@ -217,23 +242,6 @@ describe('EncryptedMarkdownView save upgrades versions', () => {
 
 		expect(view.cachedUnencryptedData).toBe('newer plaintext');
 		expect(view.getViewData()).toBe('newer plaintext');
-	});
-
-	it('retries an unchanged legacy upgrade after a failed disk write', async () => {
-		const legacyEnvelope = view.encryptedData;
-		const write = vi.spyOn(MarkdownView.prototype, 'save').mockRejectedValueOnce(new Error('Write failed'));
-
-		await expect(view.save()).rejects.toThrow('Write failed');
-
-		expect(view.encryptedData).toBe(legacyEnvelope);
-		expect(view.encryptedData?.version).toBe('2.0');
-		expect(view.dataWasChangedSinceLastSave).toBe(true);
-		await view.save();
-
-		expect(write).toHaveBeenCalledTimes(2);
-		const saved = JsonFileEncoding.decode((view as any).savedData);
-		expect(saved.version).toBe('3.0');
-		expect(await FileDataHelper.decrypt(saved, 'pw')).toBe('plain text');
 	});
 
 	it('keeps the note dirty when encryption fails and retries successfully', async () => {
@@ -291,7 +299,9 @@ describe('EncryptedMarkdownView save upgrades versions', () => {
 	});
 
 	it('does not rewrite unchanged v3 data after a successful save', async () => {
+		view.setViewData('edited once', false);
 		await view.save();
+		expect((view as any).savedData).toBeDefined();
 		const write = vi.spyOn(MarkdownView.prototype, 'save');
 		const encrypt = vi.spyOn(FileDataHelper, 'encrypt');
 
@@ -304,6 +314,24 @@ describe('EncryptedMarkdownView save upgrades versions', () => {
 
 describe('EncryptedMarkdownView file loading', () => {
 	afterEach(() => vi.restoreAllMocks());
+
+	it.each(['1.0', '2.0'])('refuses a legacy version %s file with a notice and closes the view', async version => {
+		const app = { workspace: { layoutReady: true }, vault: {
+			read: async () => JSON.stringify({ version, hint: '', encodedData: 'c29tZS1jaXBoZXI=' }),
+		} };
+		const view = new EncryptedMarkdownView({ app, detach: vi.fn() } as any);
+		const getPassword = vi.spyOn(SessionPasswordService, 'getByFile');
+		const decrypt = vi.spyOn(FileDataHelper, 'decrypt');
+		vi.mocked(Notice).mockClear();
+
+		await view.onLoadFile({ path: 'legacy.mdenc' } as any);
+
+		expect(Notice).toHaveBeenCalledWith(expect.stringContaining(`version ${version}`), 10000);
+		expect(view.leaf.detach).toHaveBeenCalled();
+		expect(getPassword).not.toHaveBeenCalled();
+		expect(decrypt).not.toHaveBeenCalled();
+		expect(view.isSavingEnabled).toBe(false);
+	});
 
 	it('ignores an older file read that completes after a newer load', async () => {
 		const fileA = { path: 'a.mdenc', basename: 'a', extension: 'mdenc' } as any;
@@ -318,8 +346,8 @@ describe('EncryptedMarkdownView file loading', () => {
 		const view = new EncryptedMarkdownView({ app, detach: vi.fn() } as any);
 		vi.spyOn(SessionPasswordService, 'getByFile').mockResolvedValue({ password: 'pw', hint: '' });
 		vi.spyOn(SessionPasswordService, 'putByFile').mockImplementation(() => {});
-		vi.spyOn(FileDataHelper, 'decrypt').mockImplementation(async data => data.encodedData);
-		const encoded = (text: string) => JSON.stringify({ version: '2.0', hint: '', encodedData: text });
+		vi.spyOn(FileDataHelper, 'decrypt').mockImplementation(async data => labelOf(data));
+		const encoded = v3Json;
 
 		const loadA = view.onLoadFile(fileA);
 		const loadB = view.onLoadFile(fileB);
@@ -330,7 +358,7 @@ describe('EncryptedMarkdownView file loading', () => {
 
 		expect(view.cachedUnencryptedData).toBe('newer B');
 		expect(view.getViewData()).toBe('newer B');
-		expect(view.encryptedData?.encodedData).toBe('newer B');
+		expect(labelOf(view.encryptedData!)).toBe('newer B');
 		expect(view.file).toBe(fileB);
 		expect(SessionPasswordService.putByFile).toHaveBeenCalledTimes(1);
 	});
@@ -340,17 +368,15 @@ describe('EncryptedMarkdownView file loading', () => {
 		const fileB = { path: 'b.mdenc', basename: 'b', extension: 'mdenc' } as any;
 		const app = {
 			workspace: { layoutReady: true },
-			vault: { read: async (file: { path: string }) => JSON.stringify({
-				version: '2.0', hint: '', encodedData: file.path === fileA.path ? 'stale A' : 'newer B',
-			}) },
+			vault: { read: async (file: { path: string }) => v3Json(file.path === fileA.path ? 'stale A' : 'newer B') },
 		};
 		const view = new EncryptedMarkdownView({ app, detach: vi.fn() } as any);
 		let resolveStaleDecrypt!: (plaintext: string) => void;
 		vi.spyOn(SessionPasswordService, 'getByFile').mockResolvedValue({ password: 'pw', hint: '' });
 		vi.spyOn(SessionPasswordService, 'putByFile').mockImplementation(() => {});
-		vi.spyOn(FileDataHelper, 'decrypt').mockImplementation(async data => data.encodedData === 'stale A'
+		vi.spyOn(FileDataHelper, 'decrypt').mockImplementation(async data => labelOf(data) === 'stale A'
 			? new Promise(resolve => { resolveStaleDecrypt = resolve; })
-			: data.encodedData);
+			: labelOf(data));
 
 		const loadA = view.onLoadFile(fileA);
 		await vi.waitFor(() => expect(resolveStaleDecrypt).toBeTypeOf('function'));
@@ -361,7 +387,7 @@ describe('EncryptedMarkdownView file loading', () => {
 
 		expect(view.cachedUnencryptedData).toBe('newer B');
 		expect(view.getViewData()).toBe('newer B');
-		expect(view.encryptedData?.encodedData).toBe('newer B');
+		expect(labelOf(view.encryptedData!)).toBe('newer B');
 		expect(view.file).toBe(fileB);
 		expect(SessionPasswordService.putByFile).toHaveBeenCalledTimes(1);
 	});
@@ -434,7 +460,7 @@ describe('navigation while unlocking', () => {
 		view.setEphemeralState({ subpath: '#Target' });
 		expect(navigate).not.toHaveBeenCalled();
 		const second = switchFiles ? view.onLoadFile({ path: 'second.mdenc' } as any) : null;
-		const encoded = JSON.stringify({ version: '2.0', hint: '', encodedData: 'cipher' });
+		const encoded = v3Json('cipher');
 		finishFirst(encoded);
 		if (second) finishRead(encoded);
 		await Promise.all([first, second]);
@@ -444,7 +470,7 @@ describe('navigation while unlocking', () => {
 
 	it('discards deferred navigation when unlocking is cancelled', async () => {
 		const app = { workspace: { layoutReady: true }, vault: {
-			read: async () => JSON.stringify({ version: '2.0', hint: '', encodedData: 'cipher' }),
+			read: async () => v3Json('cipher'),
 		} };
 		const view = new EncryptedMarkdownView({ app, detach: vi.fn() } as any);
 		let cancel!: (value: null) => void;

@@ -54,7 +54,7 @@ The Reading View popup is read-only. To edit encrypted text and save it encrypte
 4. Enter the correct **Password** and choose **Decrypt**.
 5. Copy the result from **Decrypted Text** into a new file if you want to keep it. The tool displays the result; it does not rewrite the source note.
 
-The tool supports released legacy formats as well as the current encryption format. A failure can mean an incorrect password or incomplete/unsupported input. Use the CLI below for recovery of multiple files or a Markdown note containing multiple encrypted blocks.
+The tool supports only the current (v3) encryption format; content from earlier Meld Encrypt formats cannot be recovered with it. A failure can mean an incorrect password or incomplete/unsupported input. Use the CLI below for recovery of multiple files or a Markdown note containing multiple encrypted blocks.
 
 ### Command-line recovery
 

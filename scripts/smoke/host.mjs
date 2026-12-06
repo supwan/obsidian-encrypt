@@ -24,7 +24,6 @@ export function readFixtures(root) {
 	const directory = join(root, 'tests/fixtures/smoke');
 	return {
 		expectations: JSON.parse(readFileSync(join(directory, 'expectations.json'), 'utf8')),
-		files: Object.fromEntries(['legacy-whole.mdenc', 'legacy-inline.md'].map(name => [name, readFileSync(join(directory, name), 'utf8')])),
 	};
 }
 
@@ -42,7 +41,6 @@ export function createDesktopVault(run, assets, metadata, fixture) {
 	const plugin = join(vault, '.obsidian/plugins', metadata.name);
 	mkdirSync(plugin, { recursive: true });
 	for (const name of ['main.js', 'manifest.json', 'styles.css']) copyFileSync(join(assets, name), join(plugin, name));
-	for (const [name, contents] of Object.entries(fixture.files)) writeFileSync(join(vault, name), contents);
 	writeFileSync(join(vault, '.obsidian/community-plugins.json'), JSON.stringify([metadata.name]));
 	const profile = join(run.state, 'profile');
 	mkdirSync(profile);

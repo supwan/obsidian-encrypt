@@ -6,7 +6,7 @@ export function bytesToBase64(bytes: Uint8Array): string {
 	return btoa(binary);
 }
 
-// Preserve atob's legacy tolerance; format-specific validation belongs to readers.
+// atob is permissive; callers that need canonical input validate it (see CryptoHelperV3.decodeBase64).
 export function base64ToBytes(value: string): Uint8Array {
 	return Uint8Array.from(atob(value), character => character.charCodeAt(0));
 }

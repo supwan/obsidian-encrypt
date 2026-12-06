@@ -7,11 +7,13 @@ import { IFeatureInplaceEncryptSettings } from "./IFeatureInplaceEncryptSettings
 import PasswordModal from "./PasswordModal.ts";
 import { UiHelper } from "../../services/UiHelper.ts";
 import { SessionPasswordService } from "../../services/SessionPasswordService.ts";
-import { CryptoHelperFactory } from "../../services/CryptoHelperFactory.ts";
+import { CryptoHelperV3 } from "../../services/CryptoHelperV3.ts";
 import { Decryptable } from "./Decryptable.ts";
 import { getInlineHintError } from './InlineHintValidation.ts';
 import { FeatureInplaceTextAnalysis } from "./featureInplaceTextAnalysis.ts";
 import { ENCRYPTED_ICON, _HINT, _PREFIXES, _PREFIX_ENCODE_DEFAULT, _PREFIX_ENCODE_DEFAULT_VISIBLE, _SUFFIXES, _SUFFIX_NO_COMMENT, _SUFFIX_WITH_COMMENT } from "./FeatureInplaceConstants.ts";
+
+const UNSUPPORTED_INLINE_FORMAT_MESSAGE = 'This encrypted text uses an older Meld Encrypt format that is no longer supported. Decrypt it with the original Meld Encrypt plugin.';
 
 enum EncryptOrDecryptMode{
 	Encrypt = 'encrypt',
@@ -148,14 +150,20 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 				if ( encryptedText == null ){
 					return;
 				}
-				const selectionAnalysis = new FeatureInplaceTextAnalysis( encryptedText );
-				await this.handleReadingIndicatorClick( sourcePath, selectionAnalysis.decryptable );
+				await this.handleReadingIndicatorClick( sourcePath, new FeatureInplaceTextAnalysis( encryptedText ) );
 			});
 		} );
 	}
 
-	private async handleReadingIndicatorClick( path: string, decryptable?:Decryptable ){
+	private async handleReadingIndicatorClick( path: string, analysis: FeatureInplaceTextAnalysis ){
 		// indicator click handler
+		if ( !analysis.hasEncryptedPrefix ){
+			// Reading view marks any text between two lock icons, including blocks
+			// written in removed legacy formats (🔐, 🔐α, 🔐β).
+			new Notice( UNSUPPORTED_INLINE_FORMAT_MESSAGE, 10000 );
+			return;
+		}
+		const decryptable = analysis.decryptable;
 		if (decryptable == null){
 			new Notice('❌ Decryption failed!');
 			return;
@@ -187,7 +195,7 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 	}
 	
 	private async showDecryptedResultForPassword( decryptable: Decryptable, pw:string ): Promise<boolean> {
-		const crypto =  CryptoHelperFactory.BuildFromDecryptableOrThrow( decryptable );
+		const crypto = new CryptoHelperV3();
 
 		const decryptedText = await crypto.decryptFromBase64( decryptable.base64CipherText, pw );
 
@@ -683,7 +691,7 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 			return false;
 		}
 		//encrypt
-		const crypto = CryptoHelperFactory.BuildDefault();
+		const crypto = new CryptoHelperV3();
 		const encodedText = this.encodeEncryption(
 			await crypto.encryptToBase64(encryptable.text, password),
 			encryptable.hint,
@@ -705,7 +713,7 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 
 		// decrypt
 
-		const crypto = CryptoHelperFactory.BuildFromDecryptableOrThrow(decryptable);
+		const crypto = new CryptoHelperV3();
 		const decryptedText = await crypto.decryptFromBase64(decryptable.base64CipherText, password);
 		if (decryptedText === null) {
 			if (!silentFailure) new Notice('❌ Decryption failed!');
