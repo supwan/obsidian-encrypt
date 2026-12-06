@@ -13,6 +13,8 @@ import { getInlineHintError } from './InlineHintValidation.ts';
 import { FeatureInplaceTextAnalysis } from "./featureInplaceTextAnalysis.ts";
 import { ENCRYPTED_ICON, _HINT, _PREFIXES, _PREFIX_ENCODE_DEFAULT, _PREFIX_ENCODE_DEFAULT_VISIBLE, _SUFFIXES, _SUFFIX_NO_COMMENT, _SUFFIX_WITH_COMMENT } from "./FeatureInplaceConstants.ts";
 
+const UNSUPPORTED_INLINE_FORMAT_MESSAGE = 'This encrypted text uses an older Meld Encrypt format that is no longer supported. Decrypt it with the original Meld Encrypt plugin.';
+
 enum EncryptOrDecryptMode{
 	Encrypt = 'encrypt',
 	Decrypt = 'decrypt'
@@ -148,14 +150,20 @@ export default class FeatureInplaceEncrypt implements IMeldEncryptPluginFeature{
 				if ( encryptedText == null ){
 					return;
 				}
-				const selectionAnalysis = new FeatureInplaceTextAnalysis( encryptedText );
-				await this.handleReadingIndicatorClick( sourcePath, selectionAnalysis.decryptable );
+				await this.handleReadingIndicatorClick( sourcePath, new FeatureInplaceTextAnalysis( encryptedText ) );
 			});
 		} );
 	}
 
-	private async handleReadingIndicatorClick( path: string, decryptable?:Decryptable ){
+	private async handleReadingIndicatorClick( path: string, analysis: FeatureInplaceTextAnalysis ){
 		// indicator click handler
+		if ( !analysis.hasEncryptedPrefix ){
+			// Reading view marks any text between two lock icons, including blocks
+			// written in removed legacy formats (🔐, 🔐α, 🔐β).
+			new Notice( UNSUPPORTED_INLINE_FORMAT_MESSAGE, 10000 );
+			return;
+		}
+		const decryptable = analysis.decryptable;
 		if (decryptable == null){
 			new Notice('❌ Decryption failed!');
 			return;

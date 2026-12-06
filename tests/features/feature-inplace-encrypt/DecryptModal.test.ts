@@ -168,3 +168,37 @@ describe('decrypted text popup modes', () => {
 		expect(ui.modal?.decryptInPlace).toBe(true);
 	});
 });
+
+describe('reading-view marker click', () => {
+	type ReadingActions = {
+		handleReadingIndicatorClick(path: string, analysis: FeatureInplaceTextAnalysis): Promise<void>;
+		showDecryptedTextIfPasswordKnown(path: string, value: Decryptable): Promise<boolean>;
+		fetchPasswordFromUser(hint: string): Promise<string | null | undefined>;
+	};
+	let actions: ReadingActions;
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		actions = new FeatureInplaceEncrypt() as unknown as ReadingActions;
+	});
+
+	afterEach(() => vi.restoreAllMocks());
+
+	it.each(['🔐 abc 🔐', '🔐α abc 🔐', '🔐β 💡hint💡abc 🔐'])('reports %s as an unsupported legacy format without asking for a password', async marker => {
+		const known = vi.spyOn(actions, 'showDecryptedTextIfPasswordKnown');
+		const prompt = vi.spyOn(actions, 'fetchPasswordFromUser');
+
+		await actions.handleReadingIndicatorClick('note.md', new FeatureInplaceTextAnalysis(marker));
+
+		expect(Notice).toHaveBeenCalledOnce();
+		expect(vi.mocked(Notice).mock.calls[0][0]).toContain('no longer supported');
+		expect(known).not.toHaveBeenCalled();
+		expect(prompt).not.toHaveBeenCalled();
+	});
+
+	it('still reports a malformed v3 block as a decryption failure', async () => {
+		await actions.handleReadingIndicatorClick('note.md', new FeatureInplaceTextAnalysis('🔐γ 💡unterminated hint 🔐'));
+
+		expect(Notice).toHaveBeenCalledWith('❌ Decryption failed!');
+	});
+});

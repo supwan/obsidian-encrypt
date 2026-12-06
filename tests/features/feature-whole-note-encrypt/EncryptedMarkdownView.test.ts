@@ -185,6 +185,23 @@ describe('EncryptedMarkdownView saving', () => {
 		expect(decrypted).toBe(jsonLikePlaintext);
 	});
 
+	it.each(['1.0', '2.0'])('closes without saving when the open file is replaced by a legacy version %s file', async version => {
+		const decrypt = vi.spyOn(FileDataHelper, 'decrypt');
+		const write = vi.spyOn(MarkdownView.prototype, 'save');
+		vi.mocked(Notice).mockClear();
+
+		view.setViewData(JSON.stringify({ version, hint: '', encodedData: 'c29tZS1jaXBoZXI=' }), false);
+
+		expect(Notice).toHaveBeenCalledWith(expect.stringContaining(`version ${version}`), 10000);
+		expect(view.leaf.detach).toHaveBeenCalled();
+		expect(view.isSavingEnabled).toBe(false);
+		expect(view.dataWasChangedSinceLastSave).toBe(false);
+		expect(view.getViewData()).toBe('plain text');
+		expect(decrypt).not.toHaveBeenCalled();
+		await view.save();
+		expect(write).not.toHaveBeenCalled();
+	});
+
 	it('retries edited v3 plaintext after a failed write without requiring another edit', async () => {
 		await view.save();
 		const savedEnvelope = view.encryptedData;

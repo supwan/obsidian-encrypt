@@ -230,8 +230,11 @@ v3 is the only supported format. Readers for the earlier whole-note v1/v2 and
 inline obsolete/alpha/beta formats were removed because those formats are
 cryptographically weak (v0 reused a fixed IV with an unsalted SHA-256 key; v1
 used a hard-coded salt and 1,000 PBKDF2 iterations). A whole-note file with any
-other `version` is rejected with `UnsupportedFileVersionError`; inline blocks
-with the old markers are not recognized as encrypted. Earlier experimental v3
+other `version` is rejected with `UnsupportedFileVersionError`, both when a
+note is opened and when an open note's file is replaced on disk; the view
+closes without saving. Inline blocks with the old markers are not recognized as
+encrypted, except that Reading view still renders a marker for them, and
+clicking it reports the format as unsupported instead of prompting for a password. Earlier experimental v3
 layouts are not supported either. Physically blank files retain the existing initialization
 behavior, but serialized v3 envelopes always require authenticated ciphertext,
 even for empty text.

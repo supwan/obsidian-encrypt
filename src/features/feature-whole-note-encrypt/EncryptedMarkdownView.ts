@@ -293,7 +293,15 @@ export class EncryptedMarkdownView extends MarkdownView {
 				console.error('Failed to decrypt the data that was set to the view', reason);
 				new Notice('Failed to decrypt the data that was set to the view');
 			});
-		}catch{
+		}catch(error){
+			if (error instanceof UnsupportedFileVersionError) {
+				// The file on disk was replaced with a legacy format. Never treat its
+				// JSON as plaintext: that would re-encrypt the envelope as note text.
+				new Notice(error.message, 10000);
+				this.isSavingEnabled = false; // don't overwrite the data when we detach
+				this.leaf.detach();
+				return;
+			}
 			this.dataWasChangedSinceLastSave = true;
 			this.setUnencryptedViewData(data, clear);
 			return;
